@@ -287,10 +287,6 @@ export function AppProvider({ children }: PropsWithChildren) {
         };
       });
 
-      if (snapshot.bufferedCount <= 0) {
-        return;
-      }
-
       const now = Date.now();
       const shouldUpload =
         snapshot.bufferedCount >= AUTO_UPLOAD_MIN_BUFFERED_SAMPLES ||
