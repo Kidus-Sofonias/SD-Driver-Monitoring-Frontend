@@ -12,6 +12,7 @@ import { TripDetailScreen } from "./TripDetailScreen";
 import { ReviewScreen } from "./ReviewScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import { TripsScreen } from "./TripsScreen";
+import { VehicleSetupScreen } from "./VehicleSetupScreen";
 import { Card } from "../components/Card";
 import { Reveal } from "../components/Motion";
 import { PrimaryButton } from "../components/PrimaryButton";
@@ -22,7 +23,7 @@ import { useApp } from "../state/AppContext";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
 
-type TabKey = "dashboard" | "drive" | "results" | "trips" | "tripDetail" | "review" | "settings" | "drivers" | "driverDetail";
+type TabKey = "dashboard" | "drive" | "results" | "trips" | "tripDetail" | "review" | "settings" | "drivers" | "driverDetail" | "vehicleSetup";
 
 export function SafeDrivingApp() {
   const colors = useThemeColors();
@@ -45,8 +46,15 @@ export function SafeDrivingApp() {
     signOut,
     startTrip,
     themeMode,
+    vehicleProfile,
+    vehicleProfileLoading,
   } = useApp();
   const isAdmin = Boolean(session?.user.is_admin);
+  // Phase 3: drivers must pick a vehicle once before entering the app; the
+  // gate clears as soon as a profile exists (admins skip onboarding).
+  const needsVehicleOnboarding = Boolean(
+    session && !isAdmin && vehicleProfile === null && !vehicleProfileLoading
+  );
   const [tab, setTab] = useState<TabKey>("dashboard");
   const [adminReturnTab, setAdminReturnTab] = useState<"review" | "drivers" | "dashboard" | "driverDetail" | "trips">("review");
   const [menuOpen, setMenuOpen] = useState(false);
@@ -222,6 +230,9 @@ export function SafeDrivingApp() {
     if (tab === "driverDetail") {
       return t("driver_record");
     }
+    if (tab === "vehicleSetup") {
+      return t("vehicle_setup");
+    }
     return tabs.find((item) => item.key === tab)?.label || t("safe_driving");
   }, [tab, tabs, t]);
 
@@ -243,7 +254,9 @@ export function SafeDrivingApp() {
   } else if (tab === "driverDetail") {
     content = <AdminDriverDetailScreen onBack={() => setTab("drivers")} onOpenTrip={handleOpenTripDetail} />;
   } else if (tab === "settings") {
-    content = <SettingsScreen />;
+    content = <SettingsScreen onOpenVehicle={() => setTab("vehicleSetup")} />;
+  } else if (tab === "vehicleSetup") {
+    content = <VehicleSetupScreen onDone={() => setTab("settings")} />;
   } else if (tab === "dashboard" && isAdmin) {
     content = <AdminDashboardScreen onOpenReview={() => setTab("review")} onOpenTrip={handleOpenTripDetail} />;
   }
@@ -259,9 +272,9 @@ export function SafeDrivingApp() {
 
   return (
     <View style={[styles.root, { backgroundColor: colors.canvas }]}>
-      {menuOpen ? <Pressable style={styles.drawerScrim} onPress={() => setMenuOpen(false)} /> : null}
+      {menuOpen && !needsVehicleOnboarding ? <Pressable style={styles.drawerScrim} onPress={() => setMenuOpen(false)} /> : null}
 
-      {session ? (
+      {session && !needsVehicleOnboarding ? (
         <Animated.View
           style={[
             styles.drawer,
@@ -339,7 +352,10 @@ export function SafeDrivingApp() {
         <View style={styles.pageContainer}>
           {pageError ? (
             <Pressable
-              style={[styles.errorBanner, { backgroundColor: "#FCE7E9", borderColor: "#F4C7CB" }]}
+              style={[
+                styles.errorBanner,
+                { backgroundColor: "#FCE7E9", borderColor: "#F4C7CB" },
+              ]}
               onPress={() => {
                 if (errorTimerRef.current) {
                   clearTimeout(errorTimerRef.current);
@@ -350,12 +366,20 @@ export function SafeDrivingApp() {
                 clearError();
               }}
             >
-              <Text style={[styles.errorText, { color: colors.highRisk }]}>{pageError}</Text>
+              <Text
+                style={[styles.errorText, { color: colors.highRisk }]}
+                numberOfLines={4}
+                ellipsizeMode="tail"
+              >
+                {pageError}
+              </Text>
             </Pressable>
           ) : null}
 
           {!session ? (
             <AuthScreen />
+          ) : needsVehicleOnboarding ? (
+            <VehicleSetupScreen onDone={() => setTab("dashboard")} />
           ) : (
             <View style={styles.shell}>
               <Reveal delay={40}>
@@ -587,5 +611,8 @@ const styles = StyleSheet.create({
     fontSize: type.caption,
     fontWeight: "700",
     fontFamily: fontFamily.heading,
+    lineHeight: 16,
+    flexShrink: 1,
   },
+  // pageContainer already has alignSelf: "stretch" ensuring full width
 });

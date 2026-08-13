@@ -8,10 +8,21 @@ import { useApp } from "../state/AppContext";
 import { fontFamily, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
 
-export function SettingsScreen() {
+type Props = {
+  onOpenVehicle: () => void;
+};
+
+export function SettingsScreen({ onOpenVehicle }: Props) {
   const colors = useThemeColors();
   const { languageMode, t } = useI18n();
-  const { healthLabel, refreshAll, setLanguageMode, setThemeMode, signOut, themeMode } = useApp();
+  const { healthLabel, refreshAll, setLanguageMode, setThemeMode, signOut, themeMode, vehicleProfile } = useApp();
+
+  const categoryLabel = vehicleProfile?.category ?? "";
+  const vehicleSummary = vehicleProfile
+    ? [categoryLabel.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), vehicleProfile.size_class, vehicleProfile.drive_type]
+        .filter(Boolean)
+        .join(" · ")
+    : null;
 
   return (
     <View style={styles.root}>
@@ -21,6 +32,19 @@ export function SettingsScreen() {
         <Text style={[styles.meta, { color: colors.muted }]}>{t("backend_hidden_settings")}</Text>
         <PrimaryButton label={t("refresh_data")} onPress={refreshAll} variant="secondary" />
         <Text style={[styles.meta, { color: colors.muted }]}>{`${t("connected_health")}: ${healthLabel}`}</Text>
+      </Card>
+
+      <Card>
+        <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("your_vehicle")}</Text>
+        <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("vehicle_setup")}</Text>
+        <Text style={[styles.meta, { color: colors.muted }]}>
+          {vehicleSummary ?? t("vehicle_setup_help")}
+        </Text>
+        <PrimaryButton
+          label={vehicleProfile ? t("edit_vehicle") : t("save_vehicle")}
+          onPress={onOpenVehicle}
+          variant="secondary"
+        />
       </Card>
 
       <Card>
