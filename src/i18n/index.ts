@@ -218,6 +218,7 @@ type TranslationKey =
   | "current_speed"
   | "live_score"
   | "live_telemetry"
+  | "live_route"
   | "event_timeline"
   | "weather"
   | "forecast"
@@ -481,6 +482,7 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     current_speed: "Current speed",
     live_score: "Live score",
     live_telemetry: "Live telemetry",
+    live_route: "Live route",
     event_timeline: "Event timeline",
     weather: "Weather",
     forecast: "Forecast",
@@ -743,6 +745,7 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     current_speed: "የአሁኑ ፍጥነት",
     live_score: "የቀጥታ ነጥብ",
     live_telemetry: "የቀጥታ ቴሌሜትሪ",
+    live_route: "የቀጥታ መስመር",
     event_timeline: "የክስተት ጊዜ መስመር",
     weather: "አየር ሁኔታ",
     forecast: "ትንበያ",
@@ -1005,6 +1008,7 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     current_speed: "Saffisa ammaa",
     live_score: "Qabxii yeroo dhugaa",
     live_telemetry: "Telemeterii yeroo dhugaa",
+    live_route: "Daandii yeroo dhugaa",
     event_timeline: "Yeroo taateewwanii",
     weather: "Haala qilleensaa",
     forecast: "Raagaya",

@@ -371,6 +371,10 @@ export async function getAdminLiveTrips(baseUrl: string, token: string) {
   return request<AdminLiveTrip[]>("/admin/trips/live", { token, baseUrl, timeoutMs: 12000 });
 }
 
+export async function getAdminTripTelemetry(baseUrl: string, token: string, tripId: string) {
+  return request<TripTelemetry>(`/admin/trips/${tripId}/telemetry`, { token, baseUrl });
+}
+
 
 export async function getAdminTripRoute(baseUrl: string, token: string, tripId: string) {
   return request<TripRoute>(`/admin/trips/${tripId}/route`, { token, baseUrl });

@@ -164,6 +164,7 @@ export type ReviewTrip = {
   trip_id: string;
   driver_user_id?: string | null;
   driver_email?: string | null;
+  status?: string | null;
   score?: number | null;
   risk_level?: string | null;
   risk_probability?: number | null;

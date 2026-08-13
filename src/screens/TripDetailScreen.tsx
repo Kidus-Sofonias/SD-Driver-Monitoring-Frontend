@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { AnimatedScoreRing } from "../components/AnimatedScoreRing";
@@ -16,7 +16,8 @@ import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
 import { RoutePreview } from "./TripRoutePreview";
 import { groupEventsByType } from "../lib/format";
-import type { TripRoutePoint } from "../types/api";
+import * as api from "../lib/api";
+import type { LiveAlertMessage, TripRoute, TripRoutePoint, TripTelemetry } from "../types/api";
 
 type Props = {
   onBack: () => void;
@@ -26,14 +27,93 @@ export function TripDetailScreen({ onBack }: Props) {
   const colors = useThemeColors();
   const { t, translateDynamic } = useI18n();
   const { width } = useWindowDimensions();
-  const { busy, selectedReview, selectedTripDetail, selectedTripRoute, submitReview } = useApp();
+  const { apiBaseUrl, busy, selectedReview, selectedTripDetail, selectedTripRoute, session, submitReview } = useApp();
   const [mapOpen, setMapOpen] = useState(false);
   const [eventsExpanded, setEventsExpanded] = useState(true);
   const [reviewNotes, setReviewNotes] = useState("");
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
   const isWide = width >= 980;
   const detail = selectedReview ?? selectedTripDetail;
+  const tripId = detail ? ("trip_id" in detail ? detail.trip_id : detail.id) : null;
+  const isAdmin = session?.user.is_admin ?? false;
+  const token = session?.token.access_token ?? null;
   const cleanedRoutePoints = selectedTripRoute ? cleanRoutePoints(selectedTripRoute.points) : [];
+
+  // Live-update support: when the opened trip is still active (e.g. an admin
+  // inspecting a live fleet trip), poll telemetry + route so speed, samples,
+  // event counts and the provisional score keep moving instead of showing a
+  // static snapshot. Stops automatically once the trip is no longer active.
+  const [isLive, setIsLive] = useState<boolean>(detail?.status === "active");
+  const [liveTelemetry, setLiveTelemetry] = useState<TripTelemetry | null>(null);
+  const [liveRoute, setLiveRoute] = useState<TripRoute | null>(null);
+
+  useEffect(() => {
+    setIsLive(detail?.status === "active");
+    setLiveTelemetry(null);
+    setLiveRoute(null);
+  }, [tripId, detail?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!tripId || !token) {
+      return;
+    }
+    const activeTripId: string = tripId;
+    const accessToken: string = token;
+    let active = true;
+    async function poll() {
+      try {
+        const payload = isAdmin
+          ? await api.getAdminTripTelemetry(apiBaseUrl, accessToken, activeTripId)
+          : await api.getTripTelemetry(apiBaseUrl, accessToken, activeTripId);
+        if (!active) {
+          return;
+        }
+        setLiveTelemetry(payload);
+        if (payload.status !== "active") {
+          setIsLive(false);
+        }
+      } catch {
+        // Keep the last good payload on transient failures.
+      }
+    }
+    void poll();
+    const timer = setInterval(poll, 3000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [tripId, token, apiBaseUrl, isAdmin, isLive]);
+
+  useEffect(() => {
+    if (!tripId || !token || !isLive) {
+      return;
+    }
+    const activeTripId: string = tripId;
+    const accessToken: string = token;
+    let active = true;
+    async function poll() {
+      try {
+        const payload = isAdmin
+          ? await api.getAdminTripRoute(apiBaseUrl, accessToken, activeTripId)
+          : await api.getTripRoute(apiBaseUrl, accessToken, activeTripId);
+        if (active) {
+          setLiveRoute(payload);
+        }
+      } catch {
+        // Route history is best-effort.
+      }
+    }
+    void poll();
+    const timer = setInterval(poll, 10000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [tripId, token, apiBaseUrl, isAdmin, isLive]);
+
+  const displayRoute = liveRoute ?? selectedTripRoute;
+  const routePoints = displayRoute ? cleanRoutePoints(displayRoute.points) : [];
+  const liveAlerts: LiveAlertMessage[] = liveTelemetry?.recent_alerts ?? [];
 
   if (!detail) {
     if (busy) {
@@ -54,11 +134,63 @@ export function TripDetailScreen({ onBack }: Props) {
     );
   }
 
-  const tripId = "trip_id" in detail ? detail.trip_id : detail.id;
   const processedAt = detail.processed_at ?? ("ended_at" in detail ? detail.ended_at : null);
+
+  const speedKmh = liveTelemetry?.latest?.speed_mps != null
+    ? `${Math.max(0, Math.round(liveTelemetry.latest.speed_mps * 3.6))} km/h`
+    : "--";
+  const liveScore = liveTelemetry?.live_score?.score;
+  const liveRisk = liveTelemetry?.live_score?.risk_level;
 
   return (
     <View style={styles.root}>
+      {/* Live strip — only while the trip is still active (admin fleet -> detail). */}
+      {isLive && liveTelemetry ? (
+        <Card style={styles.liveCard}>
+          <View style={styles.liveHeader}>
+            <View style={styles.liveHeaderCopy}>
+              <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("live_telemetry")}</Text>
+              <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("trip_in_progress")}</Text>
+            </View>
+            <View style={styles.liveBadges}>
+              <StatusPill label={t("live")} tone="good" />
+              <StatusPill
+                label={`${liveScore !== undefined ? liveScore : "--"} · ${translateDynamic(liveRisk ?? "unknown")}`}
+                tone={liveRisk === "low" ? "good" : liveRisk === "medium" ? "warn" : "bad"}
+              />
+            </View>
+          </View>
+          <View style={[styles.metricsRow, !isWide ? styles.metricsStack : null]}>
+            <MetricTile label={t("current_speed")} value={speedKmh} />
+            <MetricTile label={t("samples_uploaded")} value={String(liveTelemetry.samples_uploaded)} />
+            <MetricTile label={t("events")} value={String(liveTelemetry.event_total)} />
+          </View>
+          {Object.keys(liveTelemetry.event_counts).length > 0 ? (
+            <View style={styles.liveCounters}>
+              {Object.entries(liveTelemetry.event_counts).map(([eventType, count]) => (
+                <StatusPill
+                  key={eventType}
+                  label={`${titleCase(eventType.replace(/_/g, " "))} ×${count}`}
+                  tone="warn"
+                />
+              ))}
+            </View>
+          ) : null}
+          {liveAlerts.length > 0 ? (
+            <View style={styles.liveAlertList}>
+              {liveAlerts.slice(-3).reverse().map((alert, index) => (
+                <View key={`${alert.sent_at}-${index}`} style={[styles.liveAlertRow, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+                  <View style={[styles.liveAlertDot, { backgroundColor: colors.highRisk }]} />
+                  <Text style={[styles.liveAlertText, { color: colors.heading }]} numberOfLines={1}>
+                    {titleCase((alert.event?.event_type ?? "alert").replace(/_/g, " "))}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
+
       <Card>
         <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("trip_details")}</Text>
         <View style={[styles.summaryRow, isWide ? styles.summaryRowWide : null]}>
@@ -66,7 +198,7 @@ export function TripDetailScreen({ onBack }: Props) {
           <View style={styles.summaryBody}>
             <View style={styles.header}>
               <View>
-                <Text style={[styles.sectionTitle, { color: colors.heading }]}>{`TR-${tripId.slice(0, 4).toUpperCase()}`}</Text>
+                <Text style={[styles.sectionTitle, { color: colors.heading }]}>{`TR-${tripId!.slice(0, 4).toUpperCase()}`}</Text>
                 <Text style={[styles.meta, { color: colors.muted }]}>{formatDateTime(processedAt)}</Text>
               </View>
               <PrimaryButton label={t("back_to_history")} onPress={onBack} variant="secondary" />
@@ -140,27 +272,27 @@ export function TripDetailScreen({ onBack }: Props) {
         ) : null}
       </Card>
 
-      {selectedTripRoute?.points.length ? (
+      {displayRoute?.points.length ? (
         <Card>
-          <Text style={[styles.eyebrow, { color: colors.muted }]}>Historical route</Text>
+          <Text style={[styles.eyebrow, { color: colors.muted }]}>{displayRoute === liveRoute ? t("live_route") : "Historical route"}</Text>
           <View style={styles.routeSection}>
-            <RoutePreview points={selectedTripRoute.points} snappedPoints={selectedTripRoute.snapped_points ?? []} events={detail.events} />
+            <RoutePreview points={displayRoute.points} snappedPoints={displayRoute.snapped_points ?? []} events={detail.events} />
             <View style={[styles.routeActions, !isWide ? styles.routeActionsStack : null]}>
               <View style={styles.routeActionButton}>
                 <PrimaryButton label="Open full screen map" onPress={() => setMapOpen(true)} />
               </View>
             </View>
             <View style={[styles.metricsRow, !isWide ? styles.metricsStack : null]}>
-              <MetricTile label="GPS points" value={selectedTripRoute.point_count.toString()} />
-              <MetricTile label="Distance" value={formatDistanceKm(cleanedRoutePoints)} />
-              <MetricTile label="Avg speed" value={formatAverageSpeedKph(cleanedRoutePoints)} />
+              <MetricTile label="GPS points" value={displayRoute.point_count.toString()} />
+              <MetricTile label="Distance" value={formatDistanceKm(routePoints)} />
+              <MetricTile label="Avg speed" value={formatAverageSpeedKph(routePoints)} />
             </View>
             <View style={[styles.routeMetaRow, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
               <Text style={[styles.routeMetaText, { color: colors.text }]}>
-                Start: {formatDateTime(cleanedRoutePoints[0]?.ts || selectedTripRoute.points[0]?.ts)}
+                Start: {formatDateTime(routePoints[0]?.ts || displayRoute.points[0]?.ts)}
               </Text>
               <Text style={[styles.routeMetaText, { color: colors.text }]}>
-                End: {formatDateTime(cleanedRoutePoints[cleanedRoutePoints.length - 1]?.ts || selectedTripRoute.points[selectedTripRoute.points.length - 1]?.ts)}
+                End: {formatDateTime(routePoints[routePoints.length - 1]?.ts || displayRoute.points[displayRoute.points.length - 1]?.ts)}
               </Text>
             </View>
           </View>
@@ -238,11 +370,11 @@ export function TripDetailScreen({ onBack }: Props) {
               <Text style={[styles.closeButtonText, { color: colors.heading }]}>Close</Text>
             </Pressable>
           </View>
-          {selectedTripRoute?.points.length ? (
+          {displayRoute?.points.length ? (
             <View style={styles.fullscreenMapCard}>
               <RoutePreview
-                points={selectedTripRoute.points}
-                snappedPoints={selectedTripRoute.snapped_points ?? []}
+                points={displayRoute.points}
+                snappedPoints={displayRoute.snapped_points ?? []}
                 events={detail.events}
                 height={Math.max(420, width * 1.2)}
                 showLegend={false}
@@ -465,5 +597,55 @@ const styles = StyleSheet.create({
   reviewActionButton: {
     flex: 1,
     minWidth: 140,
+  },
+  liveCard: {
+    borderWidth: 1,
+    borderColor: "rgba(125, 211, 252, 0.35)",
+  },
+  liveHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: spacing.md,
+    flexWrap: "wrap",
+  },
+  liveHeaderCopy: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  liveBadges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  liveCounters: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  liveAlertList: {
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  liveAlertRow: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  liveAlertDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  liveAlertText: {
+    flex: 1,
+    fontSize: type.caption,
+    fontWeight: "700",
+    fontFamily: fontFamily.heading,
   },
 });
