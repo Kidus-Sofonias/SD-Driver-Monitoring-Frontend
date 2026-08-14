@@ -6,7 +6,7 @@ import { Reveal } from "../components/Motion";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { SkeletonCard } from "../components/SkeletonShimmer";
 import { StatusPill } from "../components/StatusPill";
-import { VehicleVisualization } from "../components/VehicleVisualization";
+import { Vehicle3DView } from "../components/Vehicle3DView";
 import { useI18n } from "../i18n";
 import * as api from "../lib/api";
 import { formatPercent, titleCase } from "../lib/format";
@@ -235,7 +235,7 @@ export function AdminDashboardScreen({ onOpenReview, onOpenTrip }: Props) {
                 <Pressable key={trip.trip_id} onPress={() => void onOpenTrip(trip.trip_id)} style={({ pressed }) => [pressed ? styles.pressed : null]}>
                   <View style={[styles.recentRow, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
                     <View style={styles.liveVehicle}>
-                      <VehicleVisualization
+                      <Vehicle3DView
                         category={trip.vehicle_category}
                         speedMps={trip.latest.speed_mps}
                         longitudinalAccel={trip.latest.longitudinal_accel_mps2}

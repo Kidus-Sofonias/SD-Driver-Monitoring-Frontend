@@ -5,7 +5,7 @@ import { useI18n } from "../i18n";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
 import type { DrivingEvent, TripSample } from "../types/api";
-import { VehicleVisualization } from "./VehicleVisualization";
+import { Vehicle3DView } from "./Vehicle3DView";
 
 /**
  * ReplayTimeline — synchronized trip replay (Phase 7 polish).
@@ -177,7 +177,7 @@ export function ReplayTimeline({ samples, events, category, vehicleWidth = 300, 
     <View style={styles.root}>
       {showVehicle ? (
         <View style={styles.vehicleRow}>
-          <VehicleVisualization
+          <Vehicle3DView
             category={category}
             speedMps={current?.speed_mps ?? null}
             longitudinalAccel={motion.longitudinal}

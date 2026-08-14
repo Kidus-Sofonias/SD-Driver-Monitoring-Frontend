@@ -9,7 +9,7 @@ import { SkeletonCard } from "../components/SkeletonShimmer";
 import { StatusPill } from "../components/StatusPill";
 import { TextField } from "../components/TextField";
 import { ReplayTimeline } from "../components/ReplayTimeline";
-import { VehicleVisualization } from "../components/VehicleVisualization";
+import { Vehicle3DView } from "../components/Vehicle3DView";
 import { useI18n } from "../i18n";
 import { formatConfidence, formatDateTime, formatPercent, titleCase } from "../lib/format";
 import { cleanRoutePoints, haversineKm } from "../lib/route";
@@ -199,7 +199,7 @@ export function TripDetailScreen({ onBack }: Props) {
           </View>
           {/* Live 3D vehicle (admin watching a fleet trip). */}
           <View style={styles.liveVehicleStage}>
-            <VehicleVisualization
+            <Vehicle3DView
               category={liveTelemetry.vehicle_category ?? null}
               speedMps={liveTelemetry.latest?.speed_mps}
               longitudinalAccel={liveTelemetry.latest?.longitudinal_accel_mps2}

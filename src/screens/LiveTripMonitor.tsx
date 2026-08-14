@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { StatusPill } from "../components/StatusPill";
-import { VehicleVisualization } from "../components/VehicleVisualization";
+import { Vehicle3DView } from "../components/Vehicle3DView";
 import { useI18n } from "../i18n";
 import * as api from "../lib/api";
 import { formatTimeAgo, titleCase } from "../lib/format";
@@ -414,7 +414,7 @@ function DetailsView({
           <StatusPill label={translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))} tone="neutral" />
         </View>
         <View style={styles.vehicleStage}>
-          <VehicleVisualization
+          <Vehicle3DView
             category={category}
             speedMps={latest?.speed_mps}
             longitudinalAccel={latest?.longitudinal_accel_mps2}
