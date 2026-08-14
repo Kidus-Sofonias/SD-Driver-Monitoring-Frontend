@@ -5,36 +5,54 @@ import { ContactShadows, Grid } from "@react-three/drei";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
-import toycarUrl from "../../assets/models/toycar.glb";
+import sedanUrl from "../../assets/models/kenney/sedan.glb";
+import suvUrl from "../../assets/models/kenney/suv.glb";
+import pickupUrl from "../../assets/models/kenney/truck-flat.glb";
+import vanUrl from "../../assets/models/kenney/van.glb";
+import truckUrl from "../../assets/models/kenney/truck.glb";
 import { useThemeColors } from "../theme/useTheme";
 
 /**
- * Vehicle3DView (web) — a real 3D vehicle rendered from a downloaded GLTF car
- * model (Khronos glTF-Sample-Models "ToyCar", CC0), driven by live sensor
- * telemetry with the same physics model as the native SVG fallback:
- *   - pitch  ← longitudinal acceleration  (braking dives the nose, launch squats)
- *   - roll   ← signed lateral acceleration
- *   - bounce ← vertical acceleration minus gravity (bumps / rough road)
- * The BODY spring is critically damped; heavier classes get softer springs and
- * a larger model scale so the same signal reads differently per vehicle class.
+ * Vehicle3DView (web) — a real 3D vehicle rendered per vehicle class.
+ *
+ * Models: Kenney "Car Kit" 3.1 (CC0, www.kenney.nl) — sedan, SUV, pickup
+ * (flatbed truck), van and truck GLBs. Each model has separate wheel meshes,
+ * so wheels spin with speed while the body pitches (braking), rolls
+ * (cornering) and bounces (bumps) on a critically-damped spring tuned per
+ * class — heavier classes pitch/roll softer and are scaled larger.
  *
  * Only used on web (see Vehicle3DView.native.tsx for the native fallback).
  */
 
 export type VehicleCategory = string | null | undefined;
 
-const SPRING_TUNING: Record<string, { rate: number; pitchGain: number; rollGain: number; bounceGain: number; maxPitch: number; maxRoll: number; maxBounce: number; scale: number }> = {
-  sedan: { rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, scale: 1.0 },
-  other: { rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, scale: 1.0 },
-  suv: { rate: 5.6, pitchGain: 3.0, rollGain: 2.7, bounceGain: 7.5, maxPitch: 9, maxRoll: 8, maxBounce: 6, scale: 1.09 },
-  pickup: { rate: 5.2, pitchGain: 2.9, rollGain: 2.6, bounceGain: 7.0, maxPitch: 9, maxRoll: 8, maxBounce: 6, scale: 1.12 },
-  van: { rate: 4.6, pitchGain: 2.6, rollGain: 2.4, bounceGain: 6.0, maxPitch: 8, maxRoll: 7, maxBounce: 5, scale: 1.16 },
-  bus: { rate: 3.2, pitchGain: 2.0, rollGain: 1.9, bounceGain: 4.5, maxPitch: 6, maxRoll: 6, maxBounce: 4, scale: 1.28 },
-  heavy_truck: { rate: 2.8, pitchGain: 1.8, rollGain: 1.7, bounceGain: 4.0, maxPitch: 6, maxRoll: 5, maxBounce: 4, scale: 1.34 },
-  tractor_trailer: { rate: 2.4, pitchGain: 1.6, rollGain: 1.5, bounceGain: 3.6, maxPitch: 5, maxRoll: 5, maxBounce: 3.5, scale: 1.46 },
+// Per-class model + spring tuning. Heavier vehicles get slower, softer
+// suspension and a larger scale so the same signal reads differently.
+const VEHICLE_DEFS: Record<
+  string,
+  {
+    model: string;
+    rate: number;
+    pitchGain: number;
+    rollGain: number;
+    bounceGain: number;
+    maxPitch: number;
+    maxRoll: number;
+    maxBounce: number;
+    scale: number;
+  }
+> = {
+  sedan: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, scale: 1.0 },
+  other: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, scale: 1.0 },
+  suv: { model: suvUrl, rate: 5.6, pitchGain: 3.0, rollGain: 2.7, bounceGain: 7.5, maxPitch: 9, maxRoll: 8, maxBounce: 6, scale: 1.12 },
+  pickup: { model: pickupUrl, rate: 5.2, pitchGain: 2.9, rollGain: 2.6, bounceGain: 7.0, maxPitch: 9, maxRoll: 8, maxBounce: 6, scale: 1.18 },
+  van: { model: vanUrl, rate: 4.6, pitchGain: 2.6, rollGain: 2.4, bounceGain: 6.0, maxPitch: 8, maxRoll: 7, maxBounce: 5, scale: 1.22 },
+  bus: { model: vanUrl, rate: 3.2, pitchGain: 2.0, rollGain: 1.9, bounceGain: 4.5, maxPitch: 6, maxRoll: 6, maxBounce: 4, scale: 1.38 },
+  heavy_truck: { model: truckUrl, rate: 2.8, pitchGain: 1.8, rollGain: 1.7, bounceGain: 4.0, maxPitch: 6, maxRoll: 5, maxBounce: 4, scale: 1.3 },
+  tractor_trailer: { model: truckUrl, rate: 2.4, pitchGain: 1.6, rollGain: 1.5, bounceGain: 3.6, maxPitch: 5, maxRoll: 5, maxBounce: 3.5, scale: 1.5 },
 };
 
-const TUNING_FALLBACK = SPRING_TUNING.sedan;
+const FALLBACK_DEF = VEHICLE_DEFS.sedan;
 
 function clamp(value: number, low: number, high: number) {
   return Math.max(low, Math.min(high, value));
@@ -76,21 +94,25 @@ function CarModel({
   showHud,
   paused,
 }: Props) {
+  const def = VEHICLE_DEFS[category ?? ""] ?? FALLBACK_DEF;
   const [scene, setScene] = useState<THREE.Group | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const model = useRef<THREE.Group>(null);
   const dashRef = useRef<THREE.Group>(null);
   const flashLightRef = useRef<THREE.PointLight>(null);
   const flashRingRef = useRef<THREE.Mesh>(null);
-  const tuning = SPRING_TUNING[category ?? ""] ?? TUNING_FALLBACK;
+  const wheels = useRef<THREE.Object3D[]>([]);
+  const wheelAxes = useRef<THREE.Vector3[]>([]);
 
-  // Load the GLTF car model imperatively (no Suspense) so loading progress
+  // Load the class-specific GLB imperatively (no Suspense) so loading state
   // and errors are explicit and the rest of the scene renders immediately.
   useEffect(() => {
     let disposed = false;
+    setScene(null);
+    setLoadError(null);
     const loader = new GLTFLoader();
     loader.load(
-      toycarUrl,
+      def.model,
       (gltf) => {
         if (!disposed) setScene(gltf.scene);
       },
@@ -102,7 +124,35 @@ function CarModel({
     return () => {
       disposed = true;
     };
-  }, []);
+  }, [def.model]);
+
+  // Collect wheel meshes and their axle axes (the local axis of smallest
+  // extent) so wheels spin in the right plane regardless of model layout.
+  useEffect(() => {
+    if (!scene) {
+      return;
+    }
+    const found: THREE.Object3D[] = [];
+    const axes: THREE.Vector3[] = [];
+    scene.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && /wheel/i.test(o.name)) {
+        found.push(o);
+        const box = new THREE.Box3().setFromObject(o);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        // Axle = thinnest local extent of the wheel geometry.
+        const axis =
+          size.x <= size.y && size.x <= size.z
+            ? new THREE.Vector3(1, 0, 0)
+            : size.z <= size.y
+              ? new THREE.Vector3(0, 0, 1)
+              : new THREE.Vector3(0, 1, 0);
+        axes.push(axis);
+      }
+    });
+    wheels.current = found;
+    wheelAxes.current = axes;
+  }, [scene]);
 
   // Center the loaded model on its bounding box and seat it on the ground
   // (min y = 0), with the pitch pivot near the rear axle for nose-dive.
@@ -118,14 +168,12 @@ function CarModel({
     // Normalize whatever source scale the model was authored at so it fills
     // the frame: target overall length ~2.6 units at scale 1.0.
     const baseScale = 2.6 / size.x;
-    const layout = {
-      size,
+    return {
       baseScale,
       offsetX: -(center.x + size.x * 0.28), // push pivot back toward the rear axle
       offsetY: -box.min.y,
       offsetZ: -center.z,
     };
-    return layout;
   }, [scene]);
 
   const sim = useRef<SpringState>({
@@ -142,12 +190,12 @@ function CarModel({
     const s = sim.current;
     if (!paused) {
       const speed = speedMps ?? 0;
-      const pitchTarget = clamp(-(longitudinalAccel ?? 0) * tuning.pitchGain, -tuning.maxPitch, tuning.maxPitch);
-      const rollTarget = clamp((lateralAccel ?? 0) * tuning.rollGain, -tuning.maxRoll, tuning.maxRoll);
-      const bounceTarget = clamp((verticalAccel ?? 0) * tuning.bounceGain, -tuning.maxBounce, tuning.maxBounce);
-      s.pitch = spring(s.pitch, pitchTarget, tuning.rate, dt);
-      s.roll = spring(s.roll, rollTarget, tuning.rate * 0.85, dt);
-      s.bounce = spring(s.bounce, bounceTarget, tuning.rate * 1.6, dt);
+      const pitchTarget = clamp(-(longitudinalAccel ?? 0) * def.pitchGain, -def.maxPitch, def.maxPitch);
+      const rollTarget = clamp((lateralAccel ?? 0) * def.rollGain, -def.maxRoll, def.maxRoll);
+      const bounceTarget = clamp((verticalAccel ?? 0) * def.bounceGain, -def.maxBounce, def.maxBounce);
+      s.pitch = spring(s.pitch, pitchTarget, def.rate, dt);
+      s.roll = spring(s.roll, rollTarget, def.rate * 0.85, dt);
+      s.bounce = spring(s.bounce, bounceTarget, def.rate * 1.6, dt);
       s.dashOffset = (s.dashOffset + speed * dt) % 1;
 
       if ((criticalStamp ?? 0) !== s.lastCritical) {
@@ -158,12 +206,29 @@ function CarModel({
     }
 
     if (model.current && layout) {
-      const scale = layout.baseScale * tuning.scale;
+      const scale = layout.baseScale * def.scale;
       model.current.scale.setScalar(scale);
       model.current.position.set(layout.offsetX * scale, layout.offsetY * scale + s.bounce * 0.06, layout.offsetZ * scale);
       model.current.rotation.x = THREE.MathUtils.degToRad(s.pitch);
       model.current.rotation.z = THREE.MathUtils.degToRad(s.roll);
     }
+
+    // Wheels spin with speed around their axle axis (in world space of the
+    // scaled model group).
+    if (!paused) {
+      const spin = (speedMps ?? 0) * 3.2 * dt;
+      if (spin !== 0) {
+        for (let i = 0; i < wheels.current.length; i++) {
+          const w = wheels.current[i];
+          const axis = wheelAxes.current[i];
+          if (w && axis) {
+            const q = new THREE.Quaternion().setFromAxisAngle(axis, spin);
+            w.quaternion.premultiply(q);
+          }
+        }
+      }
+    }
+
     if (dashRef.current) {
       dashRef.current.position.x = s.dashOffset * -3.2;
       dashRef.current.visible = (speedMps ?? 0) > 2;
@@ -180,10 +245,7 @@ function CarModel({
   return (
     <group>
       {scene ? (
-        <group
-          ref={model}
-          rotation={[0, Math.PI, 0]} // face the camera's 3/4 view
-        >
+        <group ref={model} rotation={[0, Math.PI, 0]}>
           <primitive object={scene} />
         </group>
       ) : null}
@@ -292,5 +354,3 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
 });
-
-
