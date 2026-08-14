@@ -17,7 +17,7 @@ import {
   saveSession,
   saveThemeMode
 } from "../lib/storage";
-import { createPhoneSensorCollector, generateMockSensorBurst, type SensorCaptureMode } from "../services/sensorCapture";
+import { createPhoneSensorCollector, type SensorCaptureMode } from "../services/sensorCapture";
 import {
   clearTripQueue,
   dequeueSamples,
@@ -1023,7 +1023,14 @@ export function AppProvider({ children }: PropsWithChildren) {
       // Check mode in addition to lastSampleAt because drainSamples can set lastSampleAt
       // before a stop() call transitions mode to "idle", causing the guard to fail.
       if (snapshot.bufferedCount < 1 && (snapshot.lastSampleAt === null || snapshot.mode !== "live")) {
-        const demoSamples = generateMockSensorBurst();
+        // Drain through the collector so demo samples keep the SAME scenario
+        // and monotonic clock as the auto-upload path — a standalone burst
+        // with its own random scenario/timestamps could interleave with the
+        // collector's timeline and produce phantom speed jumps.
+        const demoSamples = collectorRef.current.drainSamples({ fallbackToDemo: true });
+        if (demoSamples.length < 1) {
+          throw new Error("No demo samples available yet. Try syncing again.");
+        }
         const uploadResult = await api.uploadSamples(
           state.apiBaseUrl,
           state.session!.token.access_token,

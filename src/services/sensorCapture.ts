@@ -28,6 +28,11 @@ type RoutePoint = {
 type DemoTripProfile = "safe" | "normal" | "risky";
 type DemoScenario = {
   route: RoutePoint[];
+  /** Correlated speed noise (m/s): real GPS speed noise is slowly varying,
+   * not independent white noise — an independent ±0.8/1.5 m/s wobble per
+   * sample made adjacent samples differ by up to 3 m/s, which the detector
+   * correctly read as harsh accelerations/emergency brakes. */
+  speedNoiseMps?: number;
   profile: DemoTripProfile;
   progress: number;
 };
@@ -304,22 +309,64 @@ function advanceProgress(progress: number, profile: DemoTripProfile) {
   return Math.min(0.995, progress + randomBetween(baseStep * 0.8, baseStep * 1.25));
 }
 
-function generateMockSensorBurstForScenario(scenario: DemoScenario): {
+function advanceSpeedNoise(noise: number, profile: DemoTripProfile) {
+  // Random walk with a small per-step step (<= 0.25 m/s) and a profile-sized
+  // ceiling, so speed noise looks like real GPS drift instead of white noise.
+  const cap = profile === "risky" ? 1.2 : profile === "normal" ? 0.9 : 0.6;
+  const next = noise + wobble(0, 0.25);
+  return Math.max(-cap, Math.min(cap, next));
+}
+
+export function generateMockSensorBurstForScenario(
+  scenario: DemoScenario,
+  anchorMs: number | null = null,
+  blendFromSpeedMps: number | null = null
+): {
   samples: SensorSample[];
   nextScenario: DemoScenario;
+  endMs: number;
 } {
-  const now = Date.now();
+  // Monotonic clock fix: bursts previously backdated timestamps to
+  // `now - duration`, so bursts generated at irregular real-time intervals
+  // OVERLAPPED in time and interleaved samples from different scenario
+  // progress states. The live detector then saw phantom ±9 m/s speed jumps
+  // between interleaved samples and stormed emergency-brake events. Each burst
+  // now continues from the previous burst's end timestamp (or the supplied
+  // anchor), producing one smooth continuous timeline per collector session.
+  //
+  // blendFromSpeedMps: when a scenario rolls over (route finished), the new
+  // scenario starts at a different speed. Blending across the whole burst (and
+  // bounding per-sample dv) avoids a hard speed discontinuity that would
+  // otherwise read as a phantom emergency brake.
+  const now = anchorMs ?? Date.now();
   const durationSeconds = randomBetween(SAMPLE_BURST_SECONDS * 0.8, SAMPLE_BURST_SECONDS * 1.35);
   const stepMs = Math.max(250, Math.round((durationSeconds * 1000) / Math.max(1, SAMPLE_BURST_SIZE - 1)));
-  const start = now - durationSeconds * 1000;
+  const start = now;
   const { route, profile } = scenario;
   let progressCursor = scenario.progress;
+  let speedNoise = scenario.speedNoiseMps ?? 0;
 
+  let previousSpeed: number | null = null;
   const samples = Array.from({ length: SAMPLE_BURST_SIZE }, (_, index) => {
     progressCursor = advanceProgress(progressCursor, profile);
+    speedNoise = advanceSpeedNoise(speedNoise, profile);
     const point = interpolateRoutePoint(route, progressCursor);
     const jitter = applyLaneJitter(route, progressCursor, profile);
-    const speed = Math.max(2.0, wobble(demoSpeedMps(progressCursor, profile), profile === "risky" ? 1.5 : 0.8));
+    let speed = Math.max(2.0, demoSpeedMps(progressCursor, profile) + speedNoise);
+    if (blendFromSpeedMps !== null) {
+      // Exponential blend across the whole burst: converge from the previous
+      // scenario's last speed toward this scenario's natural speed, so the
+      // rollover reads as smooth acceleration, not a cliff.
+      const blend = 1 - Math.exp(-index / 6);
+      speed = speed * blend + blendFromSpeedMps * (1 - blend);
+    }
+    if (previousSpeed !== null) {
+      // Bound per-sample dv (~1.6 m/s ≈ 4.3 m/s^2 at the ~370ms demo cadence,
+      // just under the emergency-brake threshold). Real maneuvers are bounded
+      // by physics anyway; this only trims rollover/launch artifacts.
+      speed = Math.max(previousSpeed - 1.6, Math.min(previousSpeed + 1.6, speed));
+    }
+    previousSpeed = speed;
     const motion = tripMotionNoise(speed, profile);
 
     // Simulate variable altitude with road undulations
@@ -347,12 +394,14 @@ function generateMockSensorBurstForScenario(scenario: DemoScenario): {
       route,
       profile,
       progress: progressCursor,
+      speedNoiseMps: speedNoise,
     },
+    endMs: start + SAMPLE_BURST_SIZE * stepMs,
   };
 }
 
 export function generateMockSensorBurst(): SensorSample[] {
-  return generateMockSensorBurstForScenario(createDemoScenario()).samples;
+  return generateMockSensorBurstForScenario(createDemoScenario(), Date.now()).samples;
 }
 
 export class PhoneSensorCollector {
@@ -366,6 +415,12 @@ export class PhoneSensorCollector {
   private accelerometerSubscription: Removable | null = null;
   private gyroscopeSubscription: Removable | null = null;
   private demoScenario: DemoScenario | null = null;
+  // Monotonic clock for demo bursts: each burst continues from the previous
+  // burst's end so timestamps never overlap/interleave (phantom-dv fix).
+  private demoClockMs: number | null = null;
+  // Last demo speed, used to blend scenario rollovers so a fresh scenario
+  // cannot produce a phantom speed jump (phantom emergency-brake fix).
+  private lastDemoSpeedMps: number | null = null;
   // Track sample sequence for GPS timestamp interpolation
   private sampleSequence = 0;
 
@@ -396,6 +451,10 @@ export class PhoneSensorCollector {
     } catch {
       // Ignore buffer load errors
     }
+    // Continue the demo clock from the last buffered sample so a resumed
+    // session appends AFTER persisted samples instead of interleaving.
+    const lastTs = this.lastSampleAt ? Date.parse(this.lastSampleAt) : NaN;
+    this.demoClockMs = Number.isFinite(lastTs) ? lastTs : Date.now();
 
     if (Platform.OS === "web") {
       this.mode = "demo";
@@ -513,8 +572,14 @@ export class PhoneSensorCollector {
       if (!this.demoScenario || this.demoScenario.progress >= 0.995) {
         this.demoScenario = createDemoScenario();
       }
-      const { samples: demoSamples, nextScenario } = generateMockSensorBurstForScenario(this.demoScenario);
+      const { samples: demoSamples, nextScenario, endMs } = generateMockSensorBurstForScenario(
+        this.demoScenario,
+        this.demoClockMs,
+        this.lastDemoSpeedMps
+      );
       this.demoScenario = nextScenario;
+      this.demoClockMs = endMs;
+      this.lastDemoSpeedMps = demoSamples[demoSamples.length - 1]?.speed ?? this.lastDemoSpeedMps;
       this.lastSampleAt = demoSamples[demoSamples.length - 1]?.timestamp ?? this.lastSampleAt;
       return demoSamples;
     }
