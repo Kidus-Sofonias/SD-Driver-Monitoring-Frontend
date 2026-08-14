@@ -9,6 +9,7 @@ import sedanUrl from "../../assets/models/kenney/sedan.glb";
 import suvUrl from "../../assets/models/kenney/suv.glb";
 import pickupUrl from "../../assets/models/kenney/truck-flat.glb";
 import vanUrl from "../../assets/models/kenney/van.glb";
+import busUrl from "../../assets/models/kenney/bus.glb";
 import truckUrl from "../../assets/models/kenney/truck.glb";
 import { useThemeColors } from "../theme/useTheme";
 
@@ -16,10 +17,12 @@ import { useThemeColors } from "../theme/useTheme";
  * Vehicle3DView (web) — a real 3D vehicle rendered per vehicle class.
  *
  * Models: Kenney "Car Kit" 3.1 (CC0, www.kenney.nl) — sedan, SUV, pickup
- * (flatbed truck), van and truck GLBs. Each model has separate wheel meshes,
- * so wheels spin with speed while the body pitches (braking), rolls
- * (cornering) and bounces (bumps) on a critically-damped spring tuned per
- * class — heavier classes pitch/roll softer and are scaled larger.
+ * (flatbed truck), van, truck GLBs (each with separate wheel meshes), plus a
+ * city bus GLB (CC-BY 3.0, Poly by Google via poly.pizza). Wheels spin with
+ * speed and front wheels steer (yaw) with cornering while the body pitches
+ * (braking), rolls (cornering) and bounces (bumps) on a critically-damped
+ * spring tuned per class — heavier classes pitch/roll softer and are scaled
+ * larger.
  *
  * Only used on web (see Vehicle3DView.native.tsx for the native fallback).
  */
@@ -39,17 +42,19 @@ const VEHICLE_DEFS: Record<
     maxPitch: number;
     maxRoll: number;
     maxBounce: number;
+    steerGain: number;
+    maxSteer: number;
     scale: number;
   }
 > = {
-  sedan: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, scale: 1.0 },
-  other: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, scale: 1.0 },
-  suv: { model: suvUrl, rate: 5.6, pitchGain: 3.0, rollGain: 2.7, bounceGain: 7.5, maxPitch: 9, maxRoll: 8, maxBounce: 6, scale: 1.12 },
-  pickup: { model: pickupUrl, rate: 5.2, pitchGain: 2.9, rollGain: 2.6, bounceGain: 7.0, maxPitch: 9, maxRoll: 8, maxBounce: 6, scale: 1.18 },
-  van: { model: vanUrl, rate: 4.6, pitchGain: 2.6, rollGain: 2.4, bounceGain: 6.0, maxPitch: 8, maxRoll: 7, maxBounce: 5, scale: 1.22 },
-  bus: { model: vanUrl, rate: 3.2, pitchGain: 2.0, rollGain: 1.9, bounceGain: 4.5, maxPitch: 6, maxRoll: 6, maxBounce: 4, scale: 1.38 },
-  heavy_truck: { model: truckUrl, rate: 2.8, pitchGain: 1.8, rollGain: 1.7, bounceGain: 4.0, maxPitch: 6, maxRoll: 5, maxBounce: 4, scale: 1.3 },
-  tractor_trailer: { model: truckUrl, rate: 2.4, pitchGain: 1.6, rollGain: 1.5, bounceGain: 3.6, maxPitch: 5, maxRoll: 5, maxBounce: 3.5, scale: 1.5 },
+  sedan: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, steerGain: 0.075, maxSteer: 0.55, scale: 1.0 },
+  other: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, steerGain: 0.075, maxSteer: 0.55, scale: 1.0 },
+  suv: { model: suvUrl, rate: 5.6, pitchGain: 3.0, rollGain: 2.7, bounceGain: 7.5, maxPitch: 9, maxRoll: 8, maxBounce: 6, steerGain: 0.065, maxSteer: 0.5, scale: 1.12 },
+  pickup: { model: pickupUrl, rate: 5.2, pitchGain: 2.9, rollGain: 2.6, bounceGain: 7.0, maxPitch: 9, maxRoll: 8, maxBounce: 6, steerGain: 0.06, maxSteer: 0.48, scale: 1.18 },
+  van: { model: vanUrl, rate: 4.6, pitchGain: 2.6, rollGain: 2.4, bounceGain: 6.0, maxPitch: 8, maxRoll: 7, maxBounce: 5, steerGain: 0.055, maxSteer: 0.45, scale: 1.22 },
+  bus: { model: busUrl, rate: 3.2, pitchGain: 2.0, rollGain: 1.9, bounceGain: 4.5, maxPitch: 6, maxRoll: 6, maxBounce: 4, steerGain: 0.045, maxSteer: 0.4, scale: 1.38 },
+  heavy_truck: { model: truckUrl, rate: 2.8, pitchGain: 1.8, rollGain: 1.7, bounceGain: 4.0, maxPitch: 6, maxRoll: 5, maxBounce: 4, steerGain: 0.04, maxSteer: 0.38, scale: 1.3 },
+  tractor_trailer: { model: truckUrl, rate: 2.4, pitchGain: 1.6, rollGain: 1.5, bounceGain: 3.6, maxPitch: 5, maxRoll: 5, maxBounce: 3.5, steerGain: 0.035, maxSteer: 0.35, scale: 1.5 },
 };
 
 const FALLBACK_DEF = VEHICLE_DEFS.sedan;
@@ -79,6 +84,7 @@ type SpringState = {
   pitch: number;
   roll: number;
   bounce: number;
+  steer: number;
   flash: number;
   lastCritical: number;
   dashOffset: number;
@@ -103,6 +109,8 @@ function CarModel({
   const flashRingRef = useRef<THREE.Mesh>(null);
   const wheels = useRef<THREE.Object3D[]>([]);
   const wheelAxes = useRef<THREE.Vector3[]>([]);
+  const frontWheels = useRef<Set<THREE.Object3D>>(new Set());
+  const spinAngles = useRef<number[]>([]);
 
   // Load the class-specific GLB imperatively (no Suspense) so loading state
   // and errors are explicit and the rest of the scene renders immediately.
@@ -128,15 +136,21 @@ function CarModel({
 
   // Collect wheel meshes and their axle axes (the local axis of smallest
   // extent) so wheels spin in the right plane regardless of model layout.
+  // Front wheels (name contains "front") also steer — they yaw around the
+  // vertical axis with cornering instead of spinning straight ahead.
   useEffect(() => {
     if (!scene) {
       return;
     }
     const found: THREE.Object3D[] = [];
     const axes: THREE.Vector3[] = [];
+    const fronts = new Set<THREE.Object3D>();
     scene.traverse((o) => {
       if ((o as THREE.Mesh).isMesh && /wheel/i.test(o.name)) {
         found.push(o);
+        if (/front/i.test(o.name)) {
+          fronts.add(o);
+        }
         const box = new THREE.Box3().setFromObject(o);
         const size = new THREE.Vector3();
         box.getSize(size);
@@ -152,6 +166,8 @@ function CarModel({
     });
     wheels.current = found;
     wheelAxes.current = axes;
+    frontWheels.current = fronts;
+    spinAngles.current = found.map(() => 0);
   }, [scene]);
 
   // Center the loaded model on its bounding box and seat it on the ground
@@ -180,6 +196,7 @@ function CarModel({
     pitch: 0,
     roll: 0,
     bounce: 0,
+    steer: 0,
     flash: 0,
     lastCritical: criticalStamp ?? 0,
     dashOffset: 0,
@@ -193,9 +210,11 @@ function CarModel({
       const pitchTarget = clamp(-(longitudinalAccel ?? 0) * def.pitchGain, -def.maxPitch, def.maxPitch);
       const rollTarget = clamp((lateralAccel ?? 0) * def.rollGain, -def.maxRoll, def.maxRoll);
       const bounceTarget = clamp((verticalAccel ?? 0) * def.bounceGain, -def.maxBounce, def.maxBounce);
+      const steerTarget = clamp((lateralAccel ?? 0) * def.steerGain, -def.maxSteer, def.maxSteer);
       s.pitch = spring(s.pitch, pitchTarget, def.rate, dt);
       s.roll = spring(s.roll, rollTarget, def.rate * 0.85, dt);
       s.bounce = spring(s.bounce, bounceTarget, def.rate * 1.6, dt);
+      s.steer = spring(s.steer, steerTarget, def.rate * 1.2, dt);
       s.dashOffset = (s.dashOffset + speed * dt) % 1;
 
       if ((criticalStamp ?? 0) !== s.lastCritical) {
@@ -213,17 +232,26 @@ function CarModel({
       model.current.rotation.z = THREE.MathUtils.degToRad(s.roll);
     }
 
-    // Wheels spin with speed around their axle axis (in world space of the
-    // scaled model group).
+    // Wheels spin with speed around their axle axis. Front wheels also steer:
+    // each frame the wheel quaternion is rebuilt as steerQ * spinQ so the yaw
+    // holds at a fixed angle while the axle rotation accumulates — steering
+    // and rolling stack correctly without drifting.
     if (!paused) {
       const spin = (speedMps ?? 0) * 3.2 * dt;
-      if (spin !== 0) {
-        for (let i = 0; i < wheels.current.length; i++) {
-          const w = wheels.current[i];
-          const axis = wheelAxes.current[i];
-          if (w && axis) {
-            const q = new THREE.Quaternion().setFromAxisAngle(axis, spin);
-            w.quaternion.premultiply(q);
+      const steerYaw = s.steer;
+      const up = new THREE.Vector3(0, 1, 0);
+      const steerQ =
+        steerYaw !== 0 ? new THREE.Quaternion().setFromAxisAngle(up, steerYaw) : null;
+      for (let i = 0; i < wheels.current.length; i++) {
+        const w = wheels.current[i];
+        const axis = wheelAxes.current[i];
+        if (w && axis) {
+          spinAngles.current[i] = (spinAngles.current[i] ?? 0) + spin;
+          const spinQ = new THREE.Quaternion().setFromAxisAngle(axis, spinAngles.current[i]);
+          if (frontWheels.current.has(w) && steerQ) {
+            w.quaternion.copy(steerQ).multiply(spinQ);
+          } else {
+            w.quaternion.copy(spinQ);
           }
         }
       }
