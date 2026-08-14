@@ -8,6 +8,8 @@ import { PrimaryButton } from "../components/PrimaryButton";
 import { SkeletonCard } from "../components/SkeletonShimmer";
 import { StatusPill } from "../components/StatusPill";
 import { TextField } from "../components/TextField";
+import { ReplayTimeline } from "../components/ReplayTimeline";
+import { VehicleVisualization } from "../components/VehicleVisualization";
 import { useI18n } from "../i18n";
 import { formatConfidence, formatDateTime, formatPercent, titleCase } from "../lib/format";
 import { cleanRoutePoints, haversineKm } from "../lib/route";
@@ -17,7 +19,7 @@ import { useThemeColors } from "../theme/useTheme";
 import { RoutePreview } from "./TripRoutePreview";
 import { groupEventsByType } from "../lib/format";
 import * as api from "../lib/api";
-import type { LiveAlertMessage, TripRoute, TripRoutePoint, TripTelemetry } from "../types/api";
+import type { LiveAlertMessage, TripRoute, TripRoutePoint, TripSample, TripTelemetry } from "../types/api";
 
 type Props = {
   onBack: () => void;
@@ -46,12 +48,47 @@ export function TripDetailScreen({ onBack }: Props) {
   const [isLive, setIsLive] = useState<boolean>(detail?.status === "active");
   const [liveTelemetry, setLiveTelemetry] = useState<TripTelemetry | null>(null);
   const [liveRoute, setLiveRoute] = useState<TripRoute | null>(null);
+  // Phase 7 replay: raw sensor timeline loaded once per trip.
+  const [replaySamples, setReplaySamples] = useState<TripSample[]>([]);
+  const [replayLoading, setReplayLoading] = useState(false);
 
   useEffect(() => {
     setIsLive(detail?.status === "active");
     setLiveTelemetry(null);
     setLiveRoute(null);
+    setReplaySamples([]);
   }, [tripId, detail?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Load the raw sensor timeline once per trip (replay source).
+  useEffect(() => {
+    if (!tripId || !token) {
+      return;
+    }
+    const activeTripId: string = tripId;
+    const accessToken: string = token;
+    let active = true;
+    setReplayLoading(true);
+    async function load() {
+      try {
+        const payload = isAdmin
+          ? await api.getAdminTripSamples(apiBaseUrl, accessToken, activeTripId)
+          : await api.getTripSamples(apiBaseUrl, accessToken, activeTripId);
+        if (active) {
+          setReplaySamples(payload.samples ?? []);
+        }
+      } catch {
+        // Replay is best-effort; the screen works without it.
+      } finally {
+        if (active) {
+          setReplayLoading(false);
+        }
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [tripId, token, apiBaseUrl, isAdmin]);
 
   useEffect(() => {
     if (!tripId || !token) {
@@ -160,6 +197,18 @@ export function TripDetailScreen({ onBack }: Props) {
               />
             </View>
           </View>
+          {/* Live 3D vehicle (admin watching a fleet trip). */}
+          <View style={styles.liveVehicleStage}>
+            <VehicleVisualization
+              category={liveTelemetry.vehicle_category ?? null}
+              speedMps={liveTelemetry.latest?.speed_mps}
+              longitudinalAccel={liveTelemetry.latest?.longitudinal_accel_mps2}
+              lateralAccel={liveTelemetry.latest?.lateral_accel_mps2}
+              verticalAccel={liveTelemetry.latest?.vertical_accel_mps2}
+              width={280}
+              showHud
+            />
+          </View>
           <View style={[styles.metricsRow, !isWide ? styles.metricsStack : null]}>
             <MetricTile label={t("current_speed")} value={speedKmh} />
             <MetricTile label={t("samples_uploaded")} value={String(liveTelemetry.samples_uploaded)} />
@@ -188,6 +237,29 @@ export function TripDetailScreen({ onBack }: Props) {
               ))}
             </View>
           ) : null}
+        </Card>
+      ) : null}
+
+      {/* Phase 7: synchronized replay for completed trips with a sensor timeline. */}
+      {!isLive && replaySamples.length > 1 ? (
+        <Card>
+          <View style={styles.cardHeaderRow}>
+            <View style={styles.cardHeaderCopy}>
+              <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("trip_replay")}</Text>
+              <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("replay_title")}</Text>
+            </View>
+            <StatusPill label={`${replaySamples.length} ${t("samples_word")}`} tone="neutral" />
+          </View>
+          <ReplayTimeline
+            samples={replaySamples}
+            events={detail.events}
+            category={"vehicle_category" in detail ? (detail as { vehicle_category?: string | null }).vehicle_category ?? null : null}
+            vehicleWidth={Math.min(300, Math.max(220, width - 80))}
+          />
+        </Card>
+      ) : !isLive && replayLoading ? (
+        <Card>
+          <SkeletonCard lines={3} />
         </Card>
       ) : null}
 
@@ -610,6 +682,21 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
   },
   liveHeaderCopy: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  liveVehicleStage: {
+    alignItems: "center",
+    marginVertical: spacing.sm,
+  },
+  cardHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: spacing.md,
+    flexWrap: "wrap",
+  },
+  cardHeaderCopy: {
     flex: 1,
     gap: spacing.xs,
   },

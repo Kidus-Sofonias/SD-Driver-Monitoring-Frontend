@@ -19,6 +19,7 @@ import type {
   LiveAlertMessage,
   WeatherPayload,
   TripTelemetry,
+  TripSamples,
   AdminLiveTrip,
   VehicleCategoryOption,
   VehicleProfile,
@@ -375,6 +376,13 @@ export async function getAdminTripTelemetry(baseUrl: string, token: string, trip
   return request<TripTelemetry>(`/admin/trips/${tripId}/telemetry`, { token, baseUrl });
 }
 
+export async function getTripSamples(baseUrl: string, token: string, tripId: string) {
+  return request<TripSamples>(`/trips/${tripId}/samples`, { token, baseUrl });
+}
+
+export async function getAdminTripSamples(baseUrl: string, token: string, tripId: string) {
+  return request<TripSamples>(`/admin/trips/${tripId}/samples`, { token, baseUrl });
+}
 
 export async function getAdminTripRoute(baseUrl: string, token: string, tripId: string) {
   return request<TripRoute>(`/admin/trips/${tripId}/route`, { token, baseUrl });

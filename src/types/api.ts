@@ -230,6 +230,7 @@ export type AdminLiveTrip = {
   trip_id: string;
   driver_user_id: string;
   driver_email: string | null;
+  vehicle_category?: string | null;
   started_at: string | null;
   elapsed_s: number;
   latest: {
@@ -240,6 +241,8 @@ export type AdminLiveTrip = {
     accuracy_m: number | null;
     accel_mag_mps2: number | null;
     longitudinal_accel_mps2: number | null;
+    lateral_accel_mps2: number | null;
+    vertical_accel_mps2: number | null;
   };
   samples_uploaded: number;
   event_counts: Record<string, number>;
@@ -259,6 +262,7 @@ export type AdminLiveTrip = {
 export type TripTelemetry = {
   trip_id: string;
   status: string;
+  vehicle_category?: string | null;
   started_at: string | null;
   elapsed_s: number;
   samples_uploaded: number;
@@ -270,6 +274,8 @@ export type TripTelemetry = {
     accuracy_m: number | null;
     accel_mag_mps2: number | null;
     longitudinal_accel_mps2: number | null;
+    lateral_accel_mps2: number | null;
+    vertical_accel_mps2: number | null;
   };
   live_score: {
     score: number;
@@ -282,6 +288,24 @@ export type TripTelemetry = {
   event_counts: Record<string, number>;
   event_total: number;
   recent_alerts: LiveAlertMessage[];
+};
+
+export type TripSample = {
+  ts: string;
+  speed_mps: number | null;
+  lat: number | null;
+  lon: number | null;
+  accuracy_m: number | null;
+  ax: number | null;
+  ay: number | null;
+  az: number | null;
+  gz: number | null;
+};
+
+export type TripSamples = {
+  trip_id: string;
+  count: number;
+  samples: TripSample[];
 };
 
 export type WeatherCurrent = {

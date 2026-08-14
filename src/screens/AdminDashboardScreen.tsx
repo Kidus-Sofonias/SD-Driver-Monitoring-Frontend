@@ -6,6 +6,7 @@ import { Reveal } from "../components/Motion";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { SkeletonCard } from "../components/SkeletonShimmer";
 import { StatusPill } from "../components/StatusPill";
+import { VehicleVisualization } from "../components/VehicleVisualization";
 import { useI18n } from "../i18n";
 import * as api from "../lib/api";
 import { formatPercent, titleCase } from "../lib/format";
@@ -233,6 +234,17 @@ export function AdminDashboardScreen({ onOpenReview, onOpenTrip }: Props) {
               return (
                 <Pressable key={trip.trip_id} onPress={() => void onOpenTrip(trip.trip_id)} style={({ pressed }) => [pressed ? styles.pressed : null]}>
                   <View style={[styles.recentRow, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+                    <View style={styles.liveVehicle}>
+                      <VehicleVisualization
+                        category={trip.vehicle_category}
+                        speedMps={trip.latest.speed_mps}
+                        longitudinalAccel={trip.latest.longitudinal_accel_mps2}
+                        lateralAccel={trip.latest.lateral_accel_mps2}
+                        verticalAccel={trip.latest.vertical_accel_mps2}
+                        width={84}
+                        showHud={false}
+                      />
+                    </View>
                     <View style={styles.driverMeta}>
                       <Text style={[styles.driverLabel, { color: colors.heading }]} numberOfLines={1}>
                         {trip.driver_email || trip.trip_id.slice(0, 8)}
@@ -600,6 +612,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
     flexWrap: "wrap",
+  },
+  liveVehicle: {
+    width: 84,
+    height: 48,
+    overflow: "hidden",
   },
   alertStack: {
     marginTop: spacing.md,

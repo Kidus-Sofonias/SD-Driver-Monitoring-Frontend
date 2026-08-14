@@ -118,6 +118,12 @@ const UPLOAD_FAILURE_ERROR_THRESHOLD = 2;
 const ALERT_SOCKET_RECONNECT_MS = 6000;
 const LIVE_ALERT_DISPLAY_MS = 6000;
 const LIVE_ALERT_MAX = 4;
+// Alert spam cap (Phase 9 polish): the same event type repeating within the
+// dedupe window is suppressed, and the total alert rate is capped per minute.
+// Accident alerts always pass — they are never spam.
+const ALERT_DEDUPE_WINDOW_MS = 20000;
+const ALERT_RATE_MAX_PER_MIN = 8;
+const ALERT_RATE_WINDOW_MS = 60000;
 
 function pickPendingFinalizeTrip(trips: Trip[], dismissedPendingTripIds: string[]) {
   return (
@@ -265,6 +271,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const alertReconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const alertDismissTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const liveAlertSeqRef = useRef(0);
+  const lastAlertAtByTypeRef = useRef<Map<string, number>>(new Map());
+  const alertRateWindowRef = useRef<number[]>([]);
 
   useEffect(() => {
     stateRef.current = state;
@@ -422,6 +430,22 @@ export function AppProvider({ children }: PropsWithChildren) {
           }
           if (message.type === "event_alert" && !message.event) {
             return;
+          }
+          const now = Date.now();
+          // Accident alerts are always critical — never rate-limited.
+          if (message.type === "event_alert") {
+            const eventType = message.event!.event_type || "hard_brake";
+            const lastAt = lastAlertAtByTypeRef.current.get(eventType) ?? 0;
+            if (now - lastAt < ALERT_DEDUPE_WINDOW_MS) {
+              return; // repeated same-type event inside the cooldown window
+            }
+            // Rolling per-minute rate cap (prune stale timestamps first).
+            alertRateWindowRef.current = alertRateWindowRef.current.filter((ts) => now - ts < ALERT_RATE_WINDOW_MS);
+            if (alertRateWindowRef.current.length >= ALERT_RATE_MAX_PER_MIN) {
+              return;
+            }
+            lastAlertAtByTypeRef.current.set(eventType, now);
+            alertRateWindowRef.current.push(now);
           }
           const seq = ++liveAlertSeqRef.current;
           const id = `${Date.now()}-${seq}`;

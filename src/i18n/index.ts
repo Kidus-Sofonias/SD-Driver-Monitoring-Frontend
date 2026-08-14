@@ -263,7 +263,16 @@ type TranslationKey =
   | "your_vehicle"
   | "detection_tuning"
   | "detection_tuning_help"
-  | "vehicle_mass";
+  | "vehicle_mass"
+  | "vehicle_3d"
+  | "live_vehicle_motion"
+  | "trip_replay"
+  | "replay_title"
+  | "play"
+  | "pause"
+  | "restart"
+  | "kmh"
+  | "samples_word";
 
 const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>> = {
   en: {
@@ -528,6 +537,15 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     detection_tuning: "Detection tuning",
     detection_tuning_help: "Heavier vehicles trigger braking and turning alerts sooner, and tolerate more road bounce.",
     vehicle_mass: "Mass",
+    vehicle_3d: "3D vehicle",
+    live_vehicle_motion: "Live vehicle motion",
+    trip_replay: "Trip replay",
+    replay_title: "Synchronized replay",
+    play: "Play",
+    pause: "Pause",
+    restart: "Restart",
+    kmh: "km/h",
+    samples_word: "samples",
   },
   am: {
     home: "መነሻ",
@@ -791,6 +809,15 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     detection_tuning: "የመለየት ማስተካከያ",
     detection_tuning_help: "ከባድ ተሽከርካሪዎች ለብሬክ/መዞር ማንቂያ ቀድመው ይነሳሉ እና የበለጠ የመንገድ መንቀጥቀጥ ይታገሳሉ።",
     vehicle_mass: "ክብደት",
+    vehicle_3d: "3D ተሽከርካሪ",
+    live_vehicle_motion: "የቀጥታ ተሽከርካሪ እንቅስቃሴ",
+    trip_replay: "የጉዞ መልሶ ማጫወት",
+    replay_title: "የተመሳሰለ መልሶ ማጫወት",
+    play: "አጫውት",
+    pause: "አቁም",
+    restart: "እንደገና ጀምር",
+    kmh: "ኪሜ/ሰ",
+    samples_word: "ሳምፕሎች",
   },
   om: {
     home: "Mana",
@@ -1054,6 +1081,15 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     detection_tuning: "Sagalee sirreeffamaa",
     detection_tuning_help: "Konkolaattonni ulfaatoon akeekkachiisa cuuftuu/bakkachuu dursee kennu; hurguffii karaa baay'ee obsu.",
     vehicle_mass: "Ulfaatina",
+    vehicle_3d: "Konkolaataa 3D",
+    live_vehicle_motion: "Sochii konkolaataa yeroo dhugaa",
+    trip_replay: "Deebii imalaa",
+    replay_title: "Deebii wal-simame",
+    play: "Tapha",
+    pause: "Dhaabi",
+    restart: "Irra deebi'i",
+    kmh: "km/h",
+    samples_word: "sampileen",
   },
 };
 

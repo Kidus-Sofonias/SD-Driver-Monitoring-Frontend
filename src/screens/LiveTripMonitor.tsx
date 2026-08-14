@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { StatusPill } from "../components/StatusPill";
+import { VehicleVisualization } from "../components/VehicleVisualization";
 import { useI18n } from "../i18n";
 import * as api from "../lib/api";
 import { formatTimeAgo, titleCase } from "../lib/format";
@@ -103,6 +104,7 @@ export function LiveTripMonitor({ onSync, onEndTrip, busy }: Props) {
     queueDroppedCount,
     session,
     uploadedBurstCount,
+    vehicleProfile,
   } = useApp();
 
   const [viewMode, setViewMode] = useState<ViewMode>("glance");
@@ -279,6 +281,7 @@ export function LiveTripMonitor({ onSync, onEndTrip, busy }: Props) {
       ) : (
         <DetailsView
           telemetry={telemetry}
+          category={vehicleProfile?.category ?? null}
           routePoints={routePoints}
           timeline={timeline}
           weather={weather}
@@ -362,6 +365,7 @@ function GlanceView({
 
 function DetailsView({
   telemetry,
+  category,
   routePoints,
   timeline,
   weather,
@@ -375,6 +379,7 @@ function DetailsView({
   busy,
 }: {
   telemetry: TripTelemetry | null;
+  category: string | null;
   routePoints: Array<{ lat: number; lon: number; ts: string; speed_mps?: number | null; accuracy_m?: number | null }>;
   timeline: LiveAlertMessage[];
   weather: WeatherPayload | null;
@@ -399,6 +404,48 @@ function DetailsView({
 
   return (
     <>
+      {/* Phase 4/6: live 3D vehicle driven by the latest telemetry. */}
+      <Card>
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("vehicle_3d")}</Text>
+            <Text style={[styles.title, { color: colors.heading }]}>{t("live_vehicle_motion")}</Text>
+          </View>
+          <StatusPill label={translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))} tone="neutral" />
+        </View>
+        <View style={styles.vehicleStage}>
+          <VehicleVisualization
+            category={category}
+            speedMps={latest?.speed_mps}
+            longitudinalAccel={latest?.longitudinal_accel_mps2}
+            lateralAccel={latest?.lateral_accel_mps2}
+            verticalAccel={latest?.vertical_accel_mps2}
+            width={320}
+            showHud
+          />
+        </View>
+        <View style={styles.tileRow}>
+          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+            <Text style={[styles.tileLabel, { color: colors.muted }]}>Pitch</Text>
+            <Text style={[styles.tileValue, { color: colors.heading }]}>
+              {latest?.longitudinal_accel_mps2 != null ? `${latest.longitudinal_accel_mps2.toFixed(1)} m/s²` : "--"}
+            </Text>
+          </View>
+          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+            <Text style={[styles.tileLabel, { color: colors.muted }]}>Lateral</Text>
+            <Text style={[styles.tileValue, { color: colors.heading }]}>
+              {latest?.lateral_accel_mps2 != null ? `${latest.lateral_accel_mps2.toFixed(1)} m/s²` : "--"}
+            </Text>
+          </View>
+          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+            <Text style={[styles.tileLabel, { color: colors.muted }]}>Vertical</Text>
+            <Text style={[styles.tileValue, { color: colors.heading }]}>
+              {latest?.vertical_accel_mps2 != null ? `${latest.vertical_accel_mps2.toFixed(1)} m/s²` : "--"}
+            </Text>
+          </View>
+        </View>
+      </Card>
+
       <Card>
         <View style={styles.cardHeader}>
           <View>
@@ -783,6 +830,10 @@ const styles = StyleSheet.create({
   },
   listStack: {
     gap: spacing.sm,
+  },
+  vehicleStage: {
+    alignItems: "center",
+    marginVertical: spacing.sm,
   },
   timelineRow: {
     borderWidth: 1,
