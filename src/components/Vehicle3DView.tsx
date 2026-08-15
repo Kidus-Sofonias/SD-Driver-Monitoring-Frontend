@@ -24,6 +24,12 @@ import { useThemeColors } from "../theme/useTheme";
  * spring tuned per class — heavier classes pitch/roll softer and are scaled
  * larger.
  *
+ * Camera is a behind-the-vehicle "drone" chase view: the car drifts left and
+ * right within its lane under lateral acceleration and settles back to the
+ * centre, the road (asphalt + scrolling centre dashes) streams underneath at
+ * road speed, and the rear brake lights glow red whenever the system detects
+ * braking (negative longitudinal acceleration).
+ *
  * Only used on web (see Vehicle3DView.native.tsx for the native fallback).
  */
 
@@ -42,19 +48,24 @@ const VEHICLE_DEFS: Record<
     maxPitch: number;
     maxRoll: number;
     maxBounce: number;
+    laneGain: number;
+    laneRate: number;
+    maxLane: number;
+    yawGain: number;
+    maxYaw: number;
     steerGain: number;
     maxSteer: number;
     scale: number;
   }
 > = {
-  sedan: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, steerGain: 0.075, maxSteer: 0.55, scale: 1.0 },
-  other: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, steerGain: 0.075, maxSteer: 0.55, scale: 1.0 },
-  suv: { model: suvUrl, rate: 5.6, pitchGain: 3.0, rollGain: 2.7, bounceGain: 7.5, maxPitch: 9, maxRoll: 8, maxBounce: 6, steerGain: 0.065, maxSteer: 0.5, scale: 1.12 },
-  pickup: { model: pickupUrl, rate: 5.2, pitchGain: 2.9, rollGain: 2.6, bounceGain: 7.0, maxPitch: 9, maxRoll: 8, maxBounce: 6, steerGain: 0.06, maxSteer: 0.48, scale: 1.18 },
-  van: { model: vanUrl, rate: 4.6, pitchGain: 2.6, rollGain: 2.4, bounceGain: 6.0, maxPitch: 8, maxRoll: 7, maxBounce: 5, steerGain: 0.055, maxSteer: 0.45, scale: 1.22 },
-  bus: { model: busUrl, rate: 3.2, pitchGain: 2.0, rollGain: 1.9, bounceGain: 4.5, maxPitch: 6, maxRoll: 6, maxBounce: 4, steerGain: 0.045, maxSteer: 0.4, scale: 1.38 },
-  heavy_truck: { model: truckUrl, rate: 2.8, pitchGain: 1.8, rollGain: 1.7, bounceGain: 4.0, maxPitch: 6, maxRoll: 5, maxBounce: 4, steerGain: 0.04, maxSteer: 0.38, scale: 1.3 },
-  tractor_trailer: { model: truckUrl, rate: 2.4, pitchGain: 1.6, rollGain: 1.5, bounceGain: 3.6, maxPitch: 5, maxRoll: 5, maxBounce: 3.5, steerGain: 0.035, maxSteer: 0.35, scale: 1.5 },
+  sedan: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, laneGain: 0.30, laneRate: 2.2, maxLane: 1.5, yawGain: 0.055, maxYaw: 0.30, steerGain: 1.2, maxSteer: 0.55, scale: 1.0 },
+  other: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, laneGain: 0.30, laneRate: 2.2, maxLane: 1.5, yawGain: 0.055, maxYaw: 0.30, steerGain: 1.2, maxSteer: 0.55, scale: 1.0 },
+  suv: { model: suvUrl, rate: 5.6, pitchGain: 3.0, rollGain: 2.7, bounceGain: 7.5, maxPitch: 9, maxRoll: 8, maxBounce: 6, laneGain: 0.28, laneRate: 2.1, maxLane: 1.5, yawGain: 0.050, maxYaw: 0.28, steerGain: 1.15, maxSteer: 0.50, scale: 1.12 },
+  pickup: { model: pickupUrl, rate: 5.2, pitchGain: 2.9, rollGain: 2.6, bounceGain: 7.0, maxPitch: 9, maxRoll: 8, maxBounce: 6, laneGain: 0.26, laneRate: 2.0, maxLane: 1.5, yawGain: 0.048, maxYaw: 0.27, steerGain: 1.1, maxSteer: 0.48, scale: 1.18 },
+  van: { model: vanUrl, rate: 4.6, pitchGain: 2.6, rollGain: 2.4, bounceGain: 6.0, maxPitch: 8, maxRoll: 7, maxBounce: 5, laneGain: 0.24, laneRate: 1.9, maxLane: 1.5, yawGain: 0.045, maxYaw: 0.25, steerGain: 1.05, maxSteer: 0.45, scale: 1.22 },
+  bus: { model: busUrl, rate: 3.2, pitchGain: 2.0, rollGain: 1.9, bounceGain: 4.5, maxPitch: 6, maxRoll: 6, maxBounce: 4, laneGain: 0.20, laneRate: 1.7, maxLane: 1.4, yawGain: 0.038, maxYaw: 0.22, steerGain: 1.0, maxSteer: 0.40, scale: 1.38 },
+  heavy_truck: { model: truckUrl, rate: 2.8, pitchGain: 1.8, rollGain: 1.7, bounceGain: 4.0, maxPitch: 6, maxRoll: 5, maxBounce: 4, laneGain: 0.19, laneRate: 1.6, maxLane: 1.4, yawGain: 0.035, maxYaw: 0.20, steerGain: 0.95, maxSteer: 0.38, scale: 1.3 },
+  tractor_trailer: { model: truckUrl, rate: 2.4, pitchGain: 1.6, rollGain: 1.5, bounceGain: 3.6, maxPitch: 5, maxRoll: 5, maxBounce: 3.5, laneGain: 0.17, laneRate: 1.5, maxLane: 1.3, yawGain: 0.032, maxYaw: 0.18, steerGain: 0.9, maxSteer: 0.35, scale: 1.5 },
 };
 
 const FALLBACK_DEF = VEHICLE_DEFS.sedan;
@@ -85,6 +96,11 @@ type SpringState = {
   roll: number;
   bounce: number;
   steer: number;
+  lane: number;
+  laneVel: number;
+  yaw: number;
+  brakeGlow: number;
+  braking: boolean;
   flash: number;
   lastCritical: number;
   dashOffset: number;
@@ -107,6 +123,9 @@ function CarModel({
   const dashRef = useRef<THREE.Group>(null);
   const flashLightRef = useRef<THREE.PointLight>(null);
   const flashRingRef = useRef<THREE.Mesh>(null);
+  const brakeMatL = useRef<THREE.MeshStandardMaterial>(null);
+  const brakeMatR = useRef<THREE.MeshStandardMaterial>(null);
+  const brakeGlowLight = useRef<THREE.PointLight>(null);
   const wheels = useRef<THREE.Object3D[]>([]);
   const wheelAxes = useRef<THREE.Vector3[]>([]);
   const frontWheels = useRef<Set<THREE.Object3D>>(new Set());
@@ -172,6 +191,9 @@ function CarModel({
 
   // Center the loaded model on its bounding box and seat it on the ground
   // (min y = 0), with the pitch pivot near the rear axle for nose-dive.
+  // Brake light positions are derived from the same box: the camera sits
+  // behind the car, and the model group is rotated PI so the scene-local
+  // -z end (min.z) faces the camera — that's where the tail lights live.
   const layout = useMemo(() => {
     if (!scene) {
       return null;
@@ -189,6 +211,12 @@ function CarModel({
       offsetX: -(center.x + size.x * 0.28), // push pivot back toward the rear axle
       offsetY: -box.min.y,
       offsetZ: -center.z,
+      brakeX: size.x * 0.32,
+      brakeY: size.y * 0.5,
+      brakeZ: box.min.z + size.z * 0.01,
+      brakeW: size.x * 0.1,
+      brakeH: size.y * 0.045,
+      brakeD: size.z * 0.02,
     };
   }, [scene]);
 
@@ -197,25 +225,71 @@ function CarModel({
     roll: 0,
     bounce: 0,
     steer: 0,
+    lane: 0,
+    laneVel: 0,
+    yaw: 0,
+    brakeGlow: 0,
+    braking: false,
     flash: 0,
     lastCritical: criticalStamp ?? 0,
     dashOffset: 0,
   });
 
+  // Dev-only introspection so automated browser checks can assert on the real
+  // physics state (lane drift, brake glow) instead of pixel-guessing.
+  useEffect(() => {
+    if (typeof __DEV__ !== "undefined" && __DEV__ && typeof window !== "undefined") {
+      (window as unknown as { __dp3d?: () => unknown }).__dp3d = () => ({
+        lane: sim.current.lane,
+        yaw: sim.current.yaw,
+        steer: sim.current.steer,
+        braking: sim.current.braking,
+        brakeGlow: sim.current.brakeGlow,
+        pitch: sim.current.pitch,
+        roll: sim.current.roll,
+        bounce: sim.current.bounce,
+      });
+    }
+  }, []);
+
   useFrame((_, delta) => {
     const dt = Math.min(0.05, delta);
     const s = sim.current;
+    const speed = speedMps ?? 0;
+    const longAccel = longitudinalAccel ?? 0;
+    const latAccel = lateralAccel ?? 0;
     if (!paused) {
-      const speed = speedMps ?? 0;
-      const pitchTarget = clamp(-(longitudinalAccel ?? 0) * def.pitchGain, -def.maxPitch, def.maxPitch);
-      const rollTarget = clamp((lateralAccel ?? 0) * def.rollGain, -def.maxRoll, def.maxRoll);
+      const pitchTarget = clamp(-longAccel * def.pitchGain, -def.maxPitch, def.maxPitch);
+      const rollTarget = clamp(latAccel * def.rollGain, -def.maxRoll, def.maxRoll);
       const bounceTarget = clamp((verticalAccel ?? 0) * def.bounceGain, -def.maxBounce, def.maxBounce);
-      const steerTarget = clamp((lateralAccel ?? 0) * def.steerGain, -def.maxSteer, def.maxSteer);
       s.pitch = spring(s.pitch, pitchTarget, def.rate, dt);
       s.roll = spring(s.roll, rollTarget, def.rate * 0.85, dt);
       s.bounce = spring(s.bounce, bounceTarget, def.rate * 1.6, dt);
-      s.steer = spring(s.steer, steerTarget, def.rate * 1.2, dt);
-      s.dashOffset = (s.dashOffset + speed * dt) % 1;
+
+      // Lane position: lateral acceleration pushes the car sideways in its
+      // lane; when the corner ends it settles back to the centre. The yaw
+      // and front-wheel steer follow the lane velocity so the nose points
+      // where the car is actually going.
+      const laneTarget = clamp(latAccel * def.laneGain, -def.maxLane, def.maxLane);
+      const prevLane = s.lane;
+      s.lane = spring(s.lane, laneTarget, def.laneRate, dt);
+      s.laneVel = (s.lane - prevLane) / Math.max(dt, 1e-4);
+      const yawTarget = clamp(latAccel * def.yawGain + s.laneVel * 0.1, -def.maxYaw, def.maxYaw);
+      s.yaw = spring(s.yaw, yawTarget, def.rate * 0.9, dt);
+      const steerTarget = clamp(s.yaw * def.steerGain, -def.maxSteer, def.maxSteer);
+      s.steer = spring(s.steer, steerTarget, def.rate * 1.6, dt);
+
+      // Brake lights: hysteresis so a single noisy sample doesn't flicker
+      // them; glow ramps in fast and decays slowly.
+      if (longAccel < -1.4) {
+        s.braking = true;
+      } else if (longAccel > -0.6) {
+        s.braking = false;
+      }
+      const glowTarget = s.braking ? (longAccel < -5 ? 1.5 : 1) : 0;
+      s.brakeGlow = spring(s.brakeGlow, glowTarget, s.braking ? 10 : 3.5, dt);
+
+      s.dashOffset = (s.dashOffset + speed * dt) % 2.4;
 
       if ((criticalStamp ?? 0) !== s.lastCritical) {
         s.lastCritical = criticalStamp ?? 0;
@@ -227,9 +301,16 @@ function CarModel({
     if (model.current && layout) {
       const scale = layout.baseScale * def.scale;
       model.current.scale.setScalar(scale);
-      model.current.position.set(layout.offsetX * scale, layout.offsetY * scale + s.bounce * 0.06, layout.offsetZ * scale);
-      model.current.rotation.x = THREE.MathUtils.degToRad(s.pitch);
-      model.current.rotation.z = THREE.MathUtils.degToRad(s.roll);
+      model.current.position.set(
+        layout.offsetX * scale + s.lane,
+        layout.offsetY * scale + s.bounce * 0.06,
+        layout.offsetZ * scale
+      );
+      model.current.rotation.set(
+        THREE.MathUtils.degToRad(s.pitch),
+        Math.PI + s.yaw,
+        THREE.MathUtils.degToRad(s.roll)
+      );
     }
 
     // Wheels spin with speed around their axle axis. Front wheels also steer:
@@ -237,7 +318,7 @@ function CarModel({
     // holds at a fixed angle while the axle rotation accumulates — steering
     // and rolling stack correctly without drifting.
     if (!paused) {
-      const spin = (speedMps ?? 0) * 3.2 * dt;
+      const spin = speed * 3.2 * dt;
       const steerYaw = s.steer;
       const up = new THREE.Vector3(0, 1, 0);
       const steerQ =
@@ -257,9 +338,18 @@ function CarModel({
       }
     }
 
+    // Scrolling centre dashes stream toward the camera at road speed.
     if (dashRef.current) {
-      dashRef.current.position.x = s.dashOffset * -3.2;
-      dashRef.current.visible = (speedMps ?? 0) > 2;
+      dashRef.current.position.z = s.dashOffset;
+    }
+    if (brakeMatL.current) {
+      brakeMatL.current.emissiveIntensity = s.brakeGlow * 2.6;
+    }
+    if (brakeMatR.current) {
+      brakeMatR.current.emissiveIntensity = s.brakeGlow * 2.6;
+    }
+    if (brakeGlowLight.current) {
+      brakeGlowLight.current.intensity = s.brakeGlow * 2.2;
     }
     if (flashLightRef.current) {
       flashLightRef.current.intensity = s.flash * 30;
@@ -272,9 +362,36 @@ function CarModel({
 
   return (
     <group>
-      {scene ? (
+      {scene && layout ? (
         <group ref={model} rotation={[0, Math.PI, 0]}>
           <primitive object={scene} />
+          {/* Brake lights — glow red when braking is detected. Positioned at
+              the scene-local -z end (box.min.z), which faces the camera. */}
+          <mesh position={[-layout.brakeX, layout.brakeY, layout.brakeZ]}>
+            <boxGeometry args={[layout.brakeW, layout.brakeH, layout.brakeD]} />
+            <meshStandardMaterial
+              ref={brakeMatL}
+              color="#3A0D0D"
+              emissive="#FF1F1F"
+              emissiveIntensity={0}
+            />
+          </mesh>
+          <mesh position={[layout.brakeX, layout.brakeY, layout.brakeZ]}>
+            <boxGeometry args={[layout.brakeW, layout.brakeH, layout.brakeD]} />
+            <meshStandardMaterial
+              ref={brakeMatR}
+              color="#3A0D0D"
+              emissive="#FF1F1F"
+              emissiveIntensity={0}
+            />
+          </mesh>
+          <pointLight
+            ref={brakeGlowLight}
+            position={[0, layout.brakeY * 0.8, layout.brakeZ - layout.brakeD * 4]}
+            color="#FF2020"
+            distance={4.5}
+            intensity={0}
+          />
         </group>
       ) : null}
       {loadError ? (
@@ -286,41 +403,58 @@ function CarModel({
 
       {showHud ? (
         <>
-          {/* Scrolling road dashes — speed feels real, not just numbers */}
-          <group ref={dashRef} position={[0, 0.01, -1.6]}>
-            {[0, 1, 2, 3, 4, 5, 6].map((i) => (
-              <mesh key={i} position={[i * 0.55, 0, 0]}>
-                <boxGeometry args={[0.28, 0.015, 3.4]} />
-                <meshBasicMaterial color="#2A3E57" transparent opacity={0.55} />
+          {/* Asphalt road — the car stays put while the dashes stream past */}
+          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]}>
+            <planeGeometry args={[5, 28]} />
+            <meshStandardMaterial color="#20262F" roughness={0.95} metalness={0.05} />
+          </mesh>
+          {/* Solid edge lines */}
+          {[-2.25, 2.25].map((x) => (
+            <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.002, 0]}>
+              <planeGeometry args={[0.12, 28]} />
+              <meshStandardMaterial color="#9AA7B8" roughness={0.8} />
+            </mesh>
+          ))}
+          {/* Scrolling centre dashes — speed feels real, not just numbers */}
+          <group ref={dashRef} position={[0, 0.005, 0]}>
+            {Array.from({ length: 12 }).map((_, i) => (
+              <mesh key={i} position={[0, 0, -13.6 + i * 2.4]}>
+                <planeGeometry args={[0.17, 1.15]} />
+                <meshStandardMaterial color="#C8D2DF" roughness={0.7} />
               </mesh>
             ))}
           </group>
 
-          {/* Radar-ish ground ring */}
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.02, 0]}>
-            <ringGeometry args={[1.55, 1.62, 64]} />
-            <meshBasicMaterial color="#7DD3FC" transparent opacity={0.14} side={THREE.DoubleSide} />
-          </mesh>
-
           {/* Critical-event flash ring + red light */}
-          <mesh ref={flashRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]}>
+          <mesh ref={flashRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
             <ringGeometry args={[1.7, 1.82, 64]} />
             <meshBasicMaterial color="#F87171" transparent opacity={0.9} side={THREE.DoubleSide} />
           </mesh>
           <pointLight ref={flashLightRef} position={[0, 1.4, 0]} color="#F87171" distance={6} intensity={0} />
         </>
-      ) : null}
+      ) : (
+        /* Mini fleet cards: a soft ground shadow instead of the full road */
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.003, 0]}>
+          <circleGeometry args={[1.7, 48]} />
+          <meshBasicMaterial color="#000000" transparent opacity={0.18} />
+        </mesh>
+      )}
     </group>
   );
 }
 
-function CameraRig() {
+// Behind-the-vehicle drone chase camera. It drifts a little with the car's
+// lane position so the road still streams by and the steering reads clearly.
+function CameraRig({ lateralAccel }: { lateralAccel?: number | null }) {
   const { camera } = useThree();
-  useEffect(() => {
-    camera.position.set(4.4, 2.7, 5.1);
-    camera.lookAt(0, 0.5, 0);
-    camera.updateProjectionMatrix();
-  }, [camera]);
+  const x = useRef(0);
+  useFrame((_, delta) => {
+    const dt = Math.min(0.05, delta);
+    const target = clamp((lateralAccel ?? 0) * 0.09, -0.55, 0.55);
+    x.current = spring(x.current, target, 2.2, dt);
+    camera.position.set(x.current, 2.6, 7.5);
+    camera.lookAt(x.current * 0.75, 0.5, 0);
+  });
   return null;
 }
 
@@ -328,7 +462,7 @@ function Scene(props: Props) {
   const colors = useThemeColors();
   return (
     <>
-      <CameraRig />
+      <CameraRig lateralAccel={props.lateralAccel} />
       <ambientLight intensity={0.65} />
       <directionalLight position={[5, 8, 4]} intensity={1.6} castShadow />
       <directionalLight position={[-5, 4, -3]} intensity={0.35} color="#BBD8FF" />
@@ -367,7 +501,7 @@ export function Vehicle3DView(props: Props) {
         shadows
         dpr={[1, 2]}
         gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
-        camera={{ fov: 34, position: [4.4, 2.7, 5.1], near: 0.1, far: 60 }}
+        camera={{ fov: 36, position: [0, 2.6, 7.5], near: 0.1, far: 80 }}
         style={{ width, height }}
       >
         <Scene {...props} />

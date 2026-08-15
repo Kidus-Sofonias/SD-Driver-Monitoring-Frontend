@@ -243,6 +243,8 @@ type TranslationKey =
   | "fleet_alerts"
   | "alert_accident"
   | "accident_confidence"
+  | "phone_handling_warning"
+  | "phone_handling_hint"
   | "vehicle_setup"
   | "vehicle_setup_help"
   | "vehicle_category"
@@ -516,6 +518,8 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     fleet_alerts: "Fleet alerts",
     alert_accident: "Possible accident detected",
     accident_confidence: "Confidence {percent}",
+    phone_handling_warning: "Keep your phone down while driving",
+    phone_handling_hint: "Phone motion can look like risky driving and lower your score.",
     vehicle_setup: "Vehicle setup",
     vehicle_setup_help: "Tell us what you drive so detection is tuned to your vehicle.",
     vehicle_category: "Vehicle category",
@@ -788,6 +792,8 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     fleet_alerts: "የመርከብ ማስጠንቀቂያዎች",
     alert_accident: "የአደጋ ምልክት ተገኝቷል",
     accident_confidence: "እምነት {percent}",
+    phone_handling_warning: "በማሽከርከር ጊዜ ስልክዎን ያስቀምጡ",
+    phone_handling_hint: "የስልክ እንቅስቃሴ አደገኛ አሽከርካሪነት ሆኖ ሊታይ እና ውጤትዎን ሊቀንስ ይችላል።",
     vehicle_setup: "የተሽከርካሪ ማዋቀር",
     vehicle_setup_help: "የሚያሽከረክሩትን ተሽከርካሪ ይንገሩን ፣ መለየቱ ለተሽከርካሪዎ ይስተካከላል።",
     vehicle_category: "የተሽከርካሪ ምድብ",
@@ -1060,6 +1066,8 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     fleet_alerts: "Akeekkaa fleet",
     alert_accident: "Adeemsi balaan ta'uu danda'ee hubatame",
     accident_confidence: "Amanamummaa {percent}",
+    phone_handling_warning: "Bilbila kee gadi kaa'i yeroo ooftutti",
+    phone_handling_hint: "Sochii bilbilaa akka konkolaachisuu ciminaatti fakkaatee qabxii kee hir'isuu danda'a.",
     vehicle_setup: "Qophii konkolaataa",
     vehicle_setup_help: "Mee konkolaataa ittiin oofdan nutti himaa; adda baasuun konkolaataa keetiif sirreeffama.",
     vehicle_category: "Gosa konkolaataa",

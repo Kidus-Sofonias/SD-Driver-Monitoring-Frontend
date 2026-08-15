@@ -58,6 +58,7 @@ export function DriveScreen({ onOpenResults }: Props) {
     latestResult,
     liveAlerts,
     pendingFinalizeTrip,
+    phoneHandlingActive,
     startTrip,
     uploadSensorBatch,
     uploadedBurstCount,
@@ -75,6 +76,21 @@ export function DriveScreen({ onOpenResults }: Props) {
 
   return (
     <View style={styles.root}>
+      {activeTrip && phoneHandlingActive ? (
+        <View style={[styles.alertBanner, styles.handlingBanner]}
+          accessibilityRole="alert"
+        >
+          <View style={[styles.alertDot, { backgroundColor: "#F5A623" }]} />
+          <View style={styles.alertCopy}>
+            <Text style={[styles.alertTitle, { color: "#FFF3D6" }]} numberOfLines={2}>
+              {t("phone_handling_warning")}
+            </Text>
+            <Text style={[styles.alertMeta, { color: "#E8D9B5" }]}>
+              {t("phone_handling_hint")}
+            </Text>
+          </View>
+        </View>
+      ) : null}
       {visibleAlerts.length > 0 ? (
         <View style={styles.alertStack}>
           <Text style={[styles.alertEyebrow, { color: colors.muted }]}>{t("live_alerts")}</Text>
@@ -209,6 +225,11 @@ export function DriveScreen({ onOpenResults }: Props) {
 const styles = StyleSheet.create({
   root: {
     gap: spacing.lg,
+  },
+  handlingBanner: {
+    backgroundColor: "#3A2E12",
+    borderColor: "#8A6A1F",
+    marginBottom: spacing.sm,
   },
   alertStack: {
     gap: spacing.xs,

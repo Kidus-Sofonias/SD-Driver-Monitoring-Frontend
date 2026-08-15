@@ -219,6 +219,8 @@ export type SensorSample = {
   gx: number;
   gy: number;
   gz: number;
+  /** True while the phone is being handled (picked up / adjusted). */
+  phone_handling?: boolean;
 };
 
 export type TripSampleCount = {

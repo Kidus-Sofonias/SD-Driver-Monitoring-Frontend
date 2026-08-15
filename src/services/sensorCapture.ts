@@ -2,6 +2,8 @@ import * as Location from "expo-location";
 import { Accelerometer, Gyroscope, type AccelerometerMeasurement, type GyroscopeMeasurement } from "expo-sensors";
 import { Platform } from "react-native";
 
+import { PhoneHandlingDetector } from "./phoneHandling";
+
 import { SAMPLE_BURST_SECONDS, SAMPLE_BURST_SIZE, SENSOR_GPS_INTERVAL_MS, SENSOR_MOTION_INTERVAL_MS, SENSOR_DISTANCE_INTERVAL_M } from "../config/constants";
 import type { SensorSample } from "../types/api";
 import { saveSensorBuffer, loadSensorBuffer, clearSensorBuffer } from "../lib/storage";
@@ -13,7 +15,15 @@ export type SensorCaptureSnapshot = {
   collecting: boolean;
   bufferedCount: number;
   lastSampleAt: string | null;
+  /** True while the phone appears to be handled (picked up / adjusted). */
+  handlingActive: boolean;
 };
+
+// Demo-mode phone-handling cadence: every NTH demo burst is a simulated
+// "driver grabs the phone" window so the warning + suppression path is
+// demonstrable in the browser. Real handling detection uses the IMU; the
+// demo just marks the window with the same flag the live detector sets.
+let demoHandlingCountdownBursts = 26;
 
 type Removable = {
   remove: () => void;
@@ -346,6 +356,12 @@ export function generateMockSensorBurstForScenario(
   let progressCursor = scenario.progress;
   let speedNoise = scenario.speedNoiseMps ?? 0;
 
+  // Simulated phone-handling window: the first half of this burst is a
+  // "driver grabbed the phone" blip (jolt + rotation + flag) so the browser
+  // demo exercises the same suppression/warning path real IMU handling uses.
+  const isHandlingBurst = demoHandlingCountdownBursts === 0;
+  const handlingSamples = isHandlingBurst ? Math.max(3, Math.round(SAMPLE_BURST_SIZE * 0.45)) : 0;
+
   let previousSpeed: number | null = null;
   const samples = Array.from({ length: SAMPLE_BURST_SIZE }, (_, index) => {
     progressCursor = advanceProgress(progressCursor, profile);
@@ -372,6 +388,13 @@ export function generateMockSensorBurstForScenario(
     // Simulate variable altitude with road undulations
     const alt = demoAltitudeMeters(point.altitude, progressCursor, profile);
 
+    // Handling blip: replace the IMU with a pickup signature (a sharp
+    // multi-axis jolt + a rotation burst) and flag the window so the backend
+    // excludes it from event detection and the 3D settles instead of lurching.
+    const handling = index < handlingSamples;
+    const jolt = handling ? 3.4 + (index % 2) * 0.9 : 0;
+    const spin = handling ? 4.8 + (index % 2) * 1.2 : 0;
+
     return {
       timestamp: new Date(start + index * stepMs).toISOString(),
       speed,
@@ -379,14 +402,17 @@ export function generateMockSensorBurstForScenario(
       lon: point.lon + jitter.lonOffset,
       accuracy_m: demoAccuracyMeters(progressCursor, profile),
       altitude_m: alt,
-      ax: motion.ax,
-      ay: motion.ay,
-      az: motion.az,
-      gx: motion.gx,
-      gy: motion.gy,
-      gz: motion.gz,
+      ax: handling ? jolt : motion.ax,
+      ay: handling ? jolt * 0.8 : motion.ay,
+      az: handling ? 9.81 + jolt * 0.4 : motion.az,
+      gx: handling ? spin : motion.gx,
+      gy: handling ? spin * 0.7 : motion.gy,
+      gz: handling ? spin * 0.9 : motion.gz,
+      phone_handling: handling ? true : undefined,
     };
   });
+
+  demoHandlingCountdownBursts = isHandlingBurst ? 40 : demoHandlingCountdownBursts - 1;
 
   return {
     samples,
@@ -423,6 +449,9 @@ export class PhoneSensorCollector {
   private lastDemoSpeedMps: number | null = null;
   // Track sample sequence for GPS timestamp interpolation
   private sampleSequence = 0;
+  private handlingDetector = new PhoneHandlingDetector();
+  private handlingActive = false;
+  private handlingActiveUntil = 0;
 
   snapshot(): SensorCaptureSnapshot {
     return {
@@ -430,6 +459,7 @@ export class PhoneSensorCollector {
       collecting: this.collecting,
       bufferedCount: this.samples.length,
       lastSampleAt: this.lastSampleAt,
+      handlingActive: Date.now() < this.handlingActiveUntil && this.handlingActive,
     };
   }
 
@@ -518,6 +548,27 @@ export class PhoneSensorCollector {
           const timestamp = new Date(location.timestamp).toISOString();
           this.sampleSequence += 1;
 
+          // Phone-handling detection: jolts/orientation shifts/rotation bursts
+          // while driving mean the phone (not the car) moved — flag the sample
+          // so the backend never turns a pickup into a phantom braking event.
+          const handling = this.handlingDetector.update(
+            {
+              ax: this.lastAccelerometer?.x ?? 0,
+              ay: this.lastAccelerometer?.y ?? 0,
+              az: this.lastAccelerometer?.z ?? 0,
+              gx: this.lastGyroscope?.x ?? 0,
+              gy: this.lastGyroscope?.y ?? 0,
+              gz: this.lastGyroscope?.z ?? 0,
+            },
+            Date.now()
+          );
+          if (handling) {
+            this.handlingActive = true;
+            this.handlingActiveUntil = Date.now() + 4000;
+          } else if (Date.now() > this.handlingActiveUntil) {
+            this.handlingActive = false;
+          }
+
           this.samples.push({
             timestamp,
             // CRIT-3 fix: when GPS reports no speed (coords.speed can be null on
@@ -534,6 +585,7 @@ export class PhoneSensorCollector {
             gx: this.lastGyroscope?.x ?? 0,
             gy: this.lastGyroscope?.y ?? 0,
             gz: this.lastGyroscope?.z ?? 0,
+            phone_handling: handling ? true : undefined,
           });
 
           this.lastSampleAt = timestamp;
@@ -581,6 +633,13 @@ export class PhoneSensorCollector {
       this.demoClockMs = endMs;
       this.lastDemoSpeedMps = demoSamples[demoSamples.length - 1]?.speed ?? this.lastDemoSpeedMps;
       this.lastSampleAt = demoSamples[demoSamples.length - 1]?.timestamp ?? this.lastSampleAt;
+      // Surface the same handling warning the live IMU path does: if this demo
+      // burst was a simulated "driver grabbed the phone" window, light the
+      // warning flag so the banner shows in browser demos too.
+      if (demoSamples.some((s) => s.phone_handling)) {
+        this.handlingActive = true;
+        this.handlingActiveUntil = Date.now() + 4000;
+      }
       return demoSamples;
     }
 
@@ -612,6 +671,9 @@ export class PhoneSensorCollector {
     this.mode = "idle";
     this.demoScenario = null;
     this.sampleSequence = 0;
+    this.handlingDetector.reset();
+    this.handlingActive = false;
+    this.handlingActiveUntil = 0;
     return this.snapshot();
   }
 

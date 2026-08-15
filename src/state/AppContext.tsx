@@ -63,6 +63,8 @@ type AppState = {
   selectedAdminDriverInsights: DriverInsights | null;
   healthLabel: string;
   captureMode: SensorCaptureMode;
+  /** True while the phone is being handled — the driver should put it down. */
+  phoneHandlingActive: boolean;
   bufferedSampleCount: number;
   /** Samples sitting in the durable outbox (drained but not yet on the server). */
   persistedQueuedCount: number;
@@ -254,6 +256,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     selectedAdminDriverInsights: null,
     healthLabel: "Backend not checked",
     captureMode: "idle",
+    phoneHandlingActive: false,
     bufferedSampleCount: 0,
     persistedQueuedCount: 0,
     queueDroppedCount: 0,
@@ -333,10 +336,19 @@ export function AppProvider({ children }: PropsWithChildren) {
             }
             const snapshot = collectorRef.current.snapshot();
             setState((prev) => {
-              if (prev.captureMode === snapshot.mode && prev.bufferedSampleCount === snapshot.bufferedCount) {
+              if (
+                prev.captureMode === snapshot.mode &&
+                prev.bufferedSampleCount === snapshot.bufferedCount &&
+                prev.phoneHandlingActive === snapshot.handlingActive
+              ) {
                 return prev;
               }
-              return { ...prev, captureMode: snapshot.mode, bufferedSampleCount: snapshot.bufferedCount };
+              return {
+                ...prev,
+                captureMode: snapshot.mode,
+                bufferedSampleCount: snapshot.bufferedCount,
+                phoneHandlingActive: snapshot.handlingActive,
+              };
             });
             return;
           }
@@ -348,13 +360,18 @@ export function AppProvider({ children }: PropsWithChildren) {
           const snapshot = collectorRef.current.snapshot();
 
           setState((current) => {
-            if (current.captureMode === snapshot.mode && current.bufferedSampleCount === snapshot.bufferedCount) {
+            if (
+              current.captureMode === snapshot.mode &&
+              current.bufferedSampleCount === snapshot.bufferedCount &&
+              current.phoneHandlingActive === snapshot.handlingActive
+            ) {
               return current;
             }
             return {
               ...current,
               captureMode: snapshot.mode,
               bufferedSampleCount: snapshot.bufferedCount,
+              phoneHandlingActive: snapshot.handlingActive,
             };
           });
 
@@ -533,9 +550,22 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (nextSession) {
       try {
         await api.me(apiBaseUrl, nextSession);
-      } catch {
-        nextSession = null;
-        await saveSession(null);
+      } catch (error) {
+        const message = getErrorMessage(error).toLowerCase();
+        const authFailure =
+          message.includes("401") ||
+          message.includes("auth.") ||
+          message.includes("unauthorized") ||
+          message.includes("missing_token") ||
+          message.includes("invalid_token") ||
+          message.includes("expired_token");
+        if (authFailure) {
+          // The token itself is rejected — the session is genuinely dead.
+          nextSession = null;
+          await saveSession(null);
+        }
+        // Transient network failure (timeout, unreachable backend): keep the
+        // session — a momentary blip must not log the driver out mid-trip.
       }
     }
 
@@ -757,6 +787,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       selectedAdminDriverTrips: [],
       selectedAdminDriverInsights: null,
       captureMode: "idle",
+      phoneHandlingActive: false,
       bufferedSampleCount: 0,
       persistedQueuedCount: 0,
       queueDroppedCount: 0,
