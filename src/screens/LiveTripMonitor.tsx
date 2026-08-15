@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Dimensions, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
@@ -401,6 +401,9 @@ function DetailsView({
   const accelMag = latest?.accel_mag_mps2;
   const longAccel = latest?.longitudinal_accel_mps2;
   const counts = telemetry?.event_counts ?? {};
+  const [expanded, setExpanded] = useState(false);
+  const { width: winWidth, height: winHeight } = Dimensions.get("window");
+  const expandedSize = Math.min(winWidth - 16, 640);
 
   return (
     <>
@@ -411,7 +414,16 @@ function DetailsView({
             <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("vehicle_3d")}</Text>
             <Text style={[styles.title, { color: colors.heading }]}>{t("live_vehicle_motion")}</Text>
           </View>
-          <StatusPill label={translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))} tone="neutral" />
+          <View style={styles.headerActions}>
+            <StatusPill label={translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))} tone="neutral" />
+            <Pressable
+              onPress={() => setExpanded(true)}
+              style={[styles.expandBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.expandLabel, { color: colors.heading }]}>⤢</Text>
+            </Pressable>
+          </View>
         </View>
         <View style={styles.vehicleStage}>
           <Vehicle3DView
@@ -420,10 +432,58 @@ function DetailsView({
             longitudinalAccel={latest?.longitudinal_accel_mps2}
             lateralAccel={latest?.lateral_accel_mps2}
             verticalAccel={latest?.vertical_accel_mps2}
-            width={320}
+            width={Math.min(winWidth - 64, 380)}
             showHud
           />
         </View>
+
+        {/* Fullscreen expanded 3D stage with a live map on the side. */}
+        {expanded ? (
+          <View style={[styles.fullscreenOverlay, { backgroundColor: "rgba(4,8,14,0.96)" }]}>
+            <View style={styles.fullscreenHeader}>
+              <Text style={[styles.fullscreenTitle, { color: colors.heading }]}>
+                {translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))}
+              </Text>
+              <Pressable
+                onPress={() => setExpanded(false)}
+                style={[styles.expandBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.expandLabel, { color: colors.heading }]}>✕</Text>
+              </Pressable>
+            </View>
+            <View style={styles.fullscreenBody}>
+              <View style={styles.fullscreenStage}>
+                <Vehicle3DView
+                  category={category}
+                  speedMps={latest?.speed_mps}
+                  longitudinalAccel={latest?.longitudinal_accel_mps2}
+                  lateralAccel={latest?.lateral_accel_mps2}
+                  verticalAccel={latest?.vertical_accel_mps2}
+                  width={Math.min(expandedSize, 560)}
+                  height={Math.round(Math.min(expandedSize, 560) * 0.62)}
+                  showHud
+                />
+              </View>
+              <View style={styles.fullscreenMap}>
+                <Text style={[styles.fullscreenHint, { color: colors.muted }]}>
+                  {latest?.speed_mps != null ? `${kmh(latest.speed_mps)} km/h` : "--"} ·{" "}
+                  {longAccel != null ? `${longAccel.toFixed(1)} m/s²` : "--"} longitudinal
+                </Text>
+                {routePoints.length >= 2 ? (
+                  <RoutePreview
+                    points={routePoints}
+                    height={Math.round(Math.min(expandedSize, 560) * 0.62) - 40}
+                    showLegend
+                    currentPoint={hasFix && latest?.lat != null && latest?.lon != null ? { lat: latest.lat, lon: latest.lon } : null}
+                  />
+                ) : (
+                  <Text style={[styles.caption, { color: colors.muted }]}>{t("no_gps_fix")}</Text>
+                )}
+              </View>
+            </View>
+          </View>
+        ) : null}
         <View style={styles.tileRow}>
           <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
             <Text style={[styles.tileLabel, { color: colors.muted }]}>Pitch</Text>
@@ -518,7 +578,12 @@ function DetailsView({
       <Card>
         <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("map_and_route")}</Text>
         {routePoints.length >= 2 ? (
-          <RoutePreview points={routePoints} height={200} showLegend={false} />
+          <RoutePreview
+            points={routePoints}
+            height={220}
+            showLegend={false}
+            currentPoint={hasFix && latest?.lat != null && latest?.lon != null ? { lat: latest.lat, lon: latest.lon } : null}
+          />
         ) : (
           <Text style={[styles.caption, { color: colors.muted }]}>{t("no_gps_fix")}</Text>
         )}
@@ -834,6 +899,70 @@ const styles = StyleSheet.create({
   vehicleStage: {
     alignItems: "center",
     marginVertical: spacing.sm,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  expandBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  expandLabel: {
+    fontSize: 16,
+    fontWeight: "700",
+    fontFamily: fontFamily.heading,
+  },
+  fullscreenOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 1000,
+    justifyContent: "center",
+    alignItems: "center",
+    gap: spacing.md,
+    padding: spacing.md,
+  },
+  fullscreenHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    width: "100%",
+    maxWidth: 640,
+  },
+  fullscreenTitle: {
+    fontSize: type.body,
+    fontWeight: "800",
+    fontFamily: fontFamily.heading,
+  },
+  fullscreenStage: {
+    alignItems: "center",
+  },
+  fullscreenBody: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    alignItems: "flex-start",
+    gap: spacing.lg,
+    width: "100%",
+    maxWidth: 1080,
+  },
+  fullscreenMap: {
+    flex: 1,
+    minWidth: 280,
+    maxWidth: 420,
+    gap: spacing.sm,
+  },
+  fullscreenHint: {
+    fontSize: type.caption,
+    fontFamily: fontFamily.body,
   },
   timelineRow: {
     borderWidth: 1,

@@ -29,15 +29,39 @@ const JOLT_ACCEL_LOW_G = 0.25;
 const ORIENTATION_SHIFT_RAD = 0.65; // ~37°
 const ROTATION_BURST_RAD_S = 4.2;
 
+// Where the phone lives while driving changes how much motion is "normal".
+// A phone in a fixed dashboard mount barely moves; one in a pocket or lap
+// moves with the driver's body. Thresholds are scaled per placement so a
+// pocket phone doesn't spam the warning while a mounted phone still catches
+// a real grab. mount_dashboard = 1.0 (baseline).
+export type PhonePlacement = "mount_dashboard" | "cupholder" | "pocket" | "lap";
+
+const PLACEMENT_SCALE: Record<PhonePlacement, number> = {
+  mount_dashboard: 1.0,
+  cupholder: 1.15, // loose holder rattles — a bit more tolerant
+  lap: 1.3, // phone on the lap moves with the body
+  pocket: 1.4, // most body motion — much more tolerant
+};
+
 type Reading = { ax?: number; ay?: number; az?: number; gx?: number; gy?: number; gz?: number };
 
 export class PhoneHandlingDetector {
   private latchedUntil = 0;
   private calmUntil = 0;
   private refGravity: { x: number; y: number; z: number } | null = null;
+  private scale = 1.0;
+
+  /** Tune thresholds for where the phone is kept while driving. */
+  setPhonePlacement(placement: PhonePlacement | null | undefined): void {
+    this.scale = placement ? PLACEMENT_SCALE[placement] ?? 1.0 : 1.0;
+  }
 
   /** Feed one sensor reading (accel in g, gyro in rad/s) and get a bool. */
   update(reading: Reading, nowMs: number): boolean {
+    const s = this.scale;
+    const joltHigh = JOLT_ACCEL_HIGH_G * s;
+    const joltLow = JOLT_ACCEL_LOW_G / s;
+    const rotBurst = ROTATION_BURST_RAD_S * s;
     const accel = [reading.ax ?? 0, reading.ay ?? 0, reading.az ?? 0];
     const gyro = [reading.gx ?? 0, reading.gy ?? 0, reading.gz ?? 0];
 
@@ -53,7 +77,7 @@ export class PhoneHandlingDetector {
 
     // 1. Linear-accel jolt: |a| far from gravity means the phone was
     //    thrown/grabbed — the vehicle can't do this while the phone is still.
-    if (mag > JOLT_ACCEL_HIGH_G || mag < JOLT_ACCEL_LOW_G) {
+    if (mag > joltHigh || mag < joltLow) {
       triggered = true;
     }
 
@@ -71,7 +95,7 @@ export class PhoneHandlingDetector {
     }
 
     // 3. Rotation burst: sharp rotation spikes above any driving maneuver.
-    if (gyroMag > ROTATION_BURST_RAD_S) {
+    if (gyroMag > rotBurst) {
       triggered = true;
     }
 

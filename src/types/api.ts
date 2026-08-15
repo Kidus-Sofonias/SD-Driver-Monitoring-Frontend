@@ -389,6 +389,10 @@ export type VehicleProfile = {
   make_model?: string | null;
   size_class?: string | null;
   drive_type?: string | null;
+  transmission?: string | null;
+  phone_placement?: string | null;
+  load_level?: string | null;
+  road_context?: string | null;
   mass_kg?: number | null;
   created_at?: string | null;
   updated_at?: string | null;
@@ -400,5 +404,9 @@ export type VehicleProfileInput = {
   make_model?: string | null;
   size_class?: string | null;
   drive_type?: string | null;
+  transmission?: string | null;
+  phone_placement?: string | null;
+  load_level?: string | null;
+  road_context?: string | null;
   mass_kg?: number | null;
 };

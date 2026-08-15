@@ -21,6 +21,9 @@ type Props = {
   events?: DrivingEvent[];
   height?: number;
   showLegend?: boolean;
+  /** Live current position — renders a pulsing "you are here" marker that
+      moves as telemetry updates (used by the live monitor and replay). */
+  currentPoint?: { lat: number; lon: number } | null;
 };
 
 type EventMarker = {
@@ -28,7 +31,14 @@ type EventMarker = {
   point: TripRoutePoint;
 };
 
-export function RoutePreview({ points, snappedPoints = [], events = [], height = 220, showLegend = true }: Props) {
+export function RoutePreview({
+  points,
+  snappedPoints = [],
+  events = [],
+  height = 220,
+  showLegend = true,
+  currentPoint = null,
+}: Props) {
   const colors = useThemeColors();
   const [canvasWidth, setCanvasWidth] = useState(0);
   const [leafletBundle, setLeafletBundle] = useState<LeafletBundle | null>(null);
@@ -48,6 +58,27 @@ export function RoutePreview({ points, snappedPoints = [], events = [], height =
     () => projectEventMarkers(eventMarkers, cleanedPoints, projected.points),
     [cleanedPoints, eventMarkers, projected.points]
   );
+  const projectedCurrent = useMemo(() => {
+    if (!currentPoint || !cleanedPoints.length || !projected.points.length) {
+      return null;
+    }
+    // Same projection math as projectRoute: reuse its bounds by feeding the
+    // cleaned points and projecting the live point onto the same frame.
+    const lats = cleanedPoints.map((p) => p.lat);
+    const lons = cleanedPoints.map((p) => p.lon);
+    const minLat = Math.min(...lats);
+    const maxLat = Math.max(...lats);
+    const minLon = Math.min(...lons);
+    const maxLon = Math.max(...lons);
+    const latSpan = Math.max(maxLat - minLat, 0.0001);
+    const lonSpan = Math.max(maxLon - minLon, 0.0001);
+    const usableWidth = Math.max(canvasWidth - padding * 2, 1);
+    const usableHeight = Math.max(canvasHeight - padding * 2, 1);
+    return {
+      x: padding + ((currentPoint.lon - minLon) / lonSpan) * usableWidth,
+      y: padding + (1 - (currentPoint.lat - minLat) / latSpan) * usableHeight,
+    };
+  }, [canvasHeight, canvasWidth, cleanedPoints, currentPoint, projected.points, padding]);
 
   useEffect(() => {
     let active = true;
@@ -95,16 +126,16 @@ export function RoutePreview({ points, snappedPoints = [], events = [], height =
   }
 
   if (leafletBundle) {
-    return (
-      <LeafletRouteMap
-        bundle={leafletBundle}
-        points={cleanedPoints}
-        routeCoordinates={routeCoordinates}
-        snappedCoordinates={snappedCoordinates}
-        eventMarkers={eventMarkers}
-        height={height}
-        showLegend={showLegend}
-      />
+    return (        <LeafletRouteMap
+          bundle={leafletBundle}
+          points={cleanedPoints}
+          routeCoordinates={routeCoordinates}
+          snappedCoordinates={snappedCoordinates}
+          eventMarkers={eventMarkers}
+          height={height}
+          showLegend={showLegend}
+          currentPoint={currentPoint}
+        />
     );
   }
 
@@ -165,6 +196,11 @@ export function RoutePreview({ points, snappedPoints = [], events = [], height =
             ]}
           />
         ))}
+        {projectedCurrent ? (
+          <View style={[styles.currentPulse, { left: projectedCurrent.x - 14, top: projectedCurrent.y - 14 }]}>
+            <View style={[styles.currentDot, { backgroundColor: colors.accentStrong }]} />
+          </View>
+        ) : null}
       </View>
       {showLegend ? (
         <View style={styles.routeLegend}>
@@ -186,6 +222,7 @@ function LeafletRouteMap({
   eventMarkers,
   height,
   showLegend,
+  currentPoint,
 }: {
   bundle: LeafletBundle;
   points: TripRoutePoint[];
@@ -194,6 +231,7 @@ function LeafletRouteMap({
   eventMarkers: EventMarker[];
   height: number;
   showLegend: boolean;
+  currentPoint: { lat: number; lon: number } | null;
 }) {
   const colors = useThemeColors();
   const startPoint = points[0];
@@ -251,6 +289,13 @@ function LeafletRouteMap({
               </bundle.Tooltip>
             </bundle.Marker>
           ))}
+          {currentPoint ? (
+            <bundle.Marker
+              position={[currentPoint.lat, currentPoint.lon]}
+              icon={createCurrentIcon(bundle.L)}
+              zIndexOffset={1000}
+            />
+          ) : null}
         </bundle.MapContainer>
       </View>
       {showLegend ? (
@@ -272,14 +317,25 @@ function ensureLeafletCss() {
     return;
   }
   const existing = document.getElementById("leaflet-stylesheet");
-  if (existing) {
-    return;
+  if (!existing) {
+    const link = document.createElement("link");
+    link.id = "leaflet-stylesheet";
+    link.rel = "stylesheet";
+    link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+    document.head.appendChild(link);
   }
-  const link = document.createElement("link");
-  link.id = "leaflet-stylesheet";
-  link.rel = "stylesheet";
-  link.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-  document.head.appendChild(link);
+  // Pulsing animation for the live-position marker.
+  if (!document.getElementById("safe-driving-pulse-keyframes")) {
+    const style = document.createElement("style");
+    style.id = "safe-driving-pulse-keyframes";
+    style.textContent = `
+      @keyframes safeDrivingPulse {
+        0% { transform: scale(0.6); opacity: 0.9; }
+        100% { transform: scale(2.2); opacity: 0; }
+      }
+    `;
+    document.head.appendChild(style);
+  }
 }
 
 function createDivIcon(L: any, color: string, label: string) {
@@ -297,6 +353,15 @@ function createEventIcon(L: any, color: string, label: string) {
     html: `<div style="width:18px;height:18px;border-radius:999px;background:${color};border:2px solid white;display:flex;align-items:center;justify-content:center;color:#08111C;font-weight:800;font-size:9px;box-shadow:0 2px 8px rgba(0,0,0,0.25);">${label}</div>`,
     iconSize: [18, 18],
     iconAnchor: [9, 9],
+  });
+}
+
+function createCurrentIcon(L: any) {
+  return L.divIcon({
+    className: "safe-driving-route-current",
+    html: `<div style="position:relative;width:16px;height:16px;"><span style="position:absolute;inset:0;border-radius:999px;background:rgba(34,197,94,0.35);animation:safeDrivingPulse 1.6s ease-out infinite;"></span><span style="position:absolute;inset:3px;border-radius:999px;background:#22C55E;border:2px solid white;box-shadow:0 2px 8px rgba(0,0,0,0.35);"></span></div>`,
+    iconSize: [16, 16],
+    iconAnchor: [8, 8],
   });
 }
 
@@ -456,6 +521,26 @@ const styles = StyleSheet.create({
     height: 16,
     borderRadius: 999,
     borderWidth: 2,
+  },
+  currentPulse: {
+    position: "absolute",
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: "rgba(34,197,94,0.25)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  currentDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+    shadowColor: "#000000",
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
   },
   routeLegend: {
     flexDirection: "row",

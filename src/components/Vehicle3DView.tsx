@@ -11,6 +11,14 @@ import pickupUrl from "../../assets/models/kenney/truck-flat.glb";
 import vanUrl from "../../assets/models/kenney/van.glb";
 import busUrl from "../../assets/models/kenney/bus.glb";
 import truckUrl from "../../assets/models/kenney/truck.glb";
+// Phase 3c: user-provided Sketchfab models (see assets/models/CREDITS.md).
+// All four are authored with the FRONT at +z (verified by wheel positions and
+// roof profile), matching the Kenney convention, so no orientation flip.
+import bydSeagullUrl from "../../assets/models/sketchfab/byd_seagull.glb";
+import landCruiserUrl from "../../assets/models/sketchfab/land_cruiser.glb";
+import osakaBusUrl from "../../assets/models/sketchfab/osaka_bus.glb";
+import tataSignaUrl from "../../assets/models/sketchfab/tata_signa.glb";
+import roadHdUrl from "../../assets/models/sketchfab/road_hd.glb";
 import { useThemeColors } from "../theme/useTheme";
 
 /**
@@ -37,6 +45,10 @@ export type VehicleCategory = string | null | undefined;
 
 // Per-class model + spring tuning. Heavier vehicles get slower, softer
 // suspension and a larger scale so the same signal reads differently.
+// `wheelSpin` disables per-wheel rotation for models whose wheels are merged
+// into the body mesh (Sketchfab BYD tires + the city buses) — body physics
+// still apply; individual wheel spin only shows where separate wheel meshes
+// exist (Kenney pack, Land Cruiser, Tata Signa).
 const VEHICLE_DEFS: Record<
   string,
   {
@@ -56,16 +68,22 @@ const VEHICLE_DEFS: Record<
     steerGain: number;
     maxSteer: number;
     scale: number;
+    wheelSpin: boolean;
+    /** Pre-rotation (rad) applied to the loaded scene so the model's length
+        axis aligns with z and the front ends up at +z (author layouts vary). */
+    preRotateY?: number;
   }
 > = {
-  sedan: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, laneGain: 0.30, laneRate: 2.2, maxLane: 1.5, yawGain: 0.055, maxYaw: 0.30, steerGain: 1.2, maxSteer: 0.55, scale: 1.0 },
-  other: { model: sedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, laneGain: 0.30, laneRate: 2.2, maxLane: 1.5, yawGain: 0.055, maxYaw: 0.30, steerGain: 1.2, maxSteer: 0.55, scale: 1.0 },
-  suv: { model: suvUrl, rate: 5.6, pitchGain: 3.0, rollGain: 2.7, bounceGain: 7.5, maxPitch: 9, maxRoll: 8, maxBounce: 6, laneGain: 0.28, laneRate: 2.1, maxLane: 1.5, yawGain: 0.050, maxYaw: 0.28, steerGain: 1.15, maxSteer: 0.50, scale: 1.12 },
-  pickup: { model: pickupUrl, rate: 5.2, pitchGain: 2.9, rollGain: 2.6, bounceGain: 7.0, maxPitch: 9, maxRoll: 8, maxBounce: 6, laneGain: 0.26, laneRate: 2.0, maxLane: 1.5, yawGain: 0.048, maxYaw: 0.27, steerGain: 1.1, maxSteer: 0.48, scale: 1.18 },
-  van: { model: vanUrl, rate: 4.6, pitchGain: 2.6, rollGain: 2.4, bounceGain: 6.0, maxPitch: 8, maxRoll: 7, maxBounce: 5, laneGain: 0.24, laneRate: 1.9, maxLane: 1.5, yawGain: 0.045, maxYaw: 0.25, steerGain: 1.05, maxSteer: 0.45, scale: 1.22 },
-  bus: { model: busUrl, rate: 3.2, pitchGain: 2.0, rollGain: 1.9, bounceGain: 4.5, maxPitch: 6, maxRoll: 6, maxBounce: 4, laneGain: 0.20, laneRate: 1.7, maxLane: 1.4, yawGain: 0.038, maxYaw: 0.22, steerGain: 1.0, maxSteer: 0.40, scale: 1.38 },
-  heavy_truck: { model: truckUrl, rate: 2.8, pitchGain: 1.8, rollGain: 1.7, bounceGain: 4.0, maxPitch: 6, maxRoll: 5, maxBounce: 4, laneGain: 0.19, laneRate: 1.6, maxLane: 1.4, yawGain: 0.035, maxYaw: 0.20, steerGain: 0.95, maxSteer: 0.38, scale: 1.3 },
-  tractor_trailer: { model: truckUrl, rate: 2.4, pitchGain: 1.6, rollGain: 1.5, bounceGain: 3.6, maxPitch: 5, maxRoll: 5, maxBounce: 3.5, laneGain: 0.17, laneRate: 1.5, maxLane: 1.3, yawGain: 0.032, maxYaw: 0.18, steerGain: 0.9, maxSteer: 0.35, scale: 1.5 },
+  sedan: { model: bydSeagullUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, laneGain: 0.30, laneRate: 2.2, maxLane: 1.5, yawGain: 0.055, maxYaw: 0.30, steerGain: 1.2, maxSteer: 0.55, scale: 1.0, wheelSpin: false },
+  other: { model: bydSeagullUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, laneGain: 0.30, laneRate: 2.2, maxLane: 1.5, yawGain: 0.055, maxYaw: 0.30, steerGain: 1.2, maxSteer: 0.55, scale: 1.0, wheelSpin: false },
+  suv: { model: landCruiserUrl, rate: 5.6, pitchGain: 3.0, rollGain: 2.7, bounceGain: 7.5, maxPitch: 9, maxRoll: 8, maxBounce: 6, laneGain: 0.28, laneRate: 2.1, maxLane: 1.5, yawGain: 0.050, maxYaw: 0.28, steerGain: 1.15, maxSteer: 0.50, scale: 1.12, wheelSpin: true },
+  pickup: { model: pickupUrl, rate: 5.2, pitchGain: 2.9, rollGain: 2.6, bounceGain: 7.0, maxPitch: 9, maxRoll: 8, maxBounce: 6, laneGain: 0.26, laneRate: 2.0, maxLane: 1.5, yawGain: 0.048, maxYaw: 0.27, steerGain: 1.1, maxSteer: 0.48, scale: 1.18, wheelSpin: true },
+  van: { model: vanUrl, rate: 4.6, pitchGain: 2.6, rollGain: 2.4, bounceGain: 6.0, maxPitch: 8, maxRoll: 7, maxBounce: 5, laneGain: 0.24, laneRate: 1.9, maxLane: 1.5, yawGain: 0.045, maxYaw: 0.25, steerGain: 1.05, maxSteer: 0.45, scale: 1.22, wheelSpin: true },
+  // Osaka bus is authored with its length along X (1087 x 290) — rotate it so
+  // the length runs along Z like every other model before layout normalizes it.
+  bus: { model: osakaBusUrl, rate: 3.2, pitchGain: 2.0, rollGain: 1.9, bounceGain: 4.5, maxPitch: 6, maxRoll: 6, maxBounce: 4, laneGain: 0.20, laneRate: 1.7, maxLane: 1.4, yawGain: 0.038, maxYaw: 0.22, steerGain: 1.0, maxSteer: 0.40, scale: 1.38, wheelSpin: false, preRotateY: -Math.PI / 2 },
+  heavy_truck: { model: tataSignaUrl, rate: 2.8, pitchGain: 1.8, rollGain: 1.7, bounceGain: 4.0, maxPitch: 6, maxRoll: 5, maxBounce: 4, laneGain: 0.19, laneRate: 1.6, maxLane: 1.4, yawGain: 0.035, maxYaw: 0.20, steerGain: 0.95, maxSteer: 0.38, scale: 1.3, wheelSpin: true },
+  tractor_trailer: { model: truckUrl, rate: 2.4, pitchGain: 1.6, rollGain: 1.5, bounceGain: 3.6, maxPitch: 5, maxRoll: 5, maxBounce: 3.5, laneGain: 0.17, laneRate: 1.5, maxLane: 1.3, yawGain: 0.032, maxYaw: 0.18, steerGain: 0.9, maxSteer: 0.35, scale: 1.5, wheelSpin: true },
 };
 
 const FALLBACK_DEF = VEHICLE_DEFS.sedan;
@@ -87,6 +105,7 @@ type Props = {
   verticalAccel?: number | null;
   criticalStamp?: number;
   width?: number;
+  height?: number;
   showHud?: boolean;
   paused?: boolean;
 };
@@ -106,6 +125,92 @@ type SpringState = {
   dashOffset: number;
 };
 
+// Scrolling road surface. Tries the user-provided road_hd.glb first (tiled
+// end-to-end and streamed toward the camera at road speed); until it loads
+// (or if it fails) falls back to the procedural asphalt + centre dashes.
+const ROAD_TILE = 14;
+
+function GlbRoad({ speedMps }: { speedMps?: number | null }) {
+  const [roadScene, setRoadScene] = useState<THREE.Group | null>(null);
+  const [roadFailed, setRoadFailed] = useState(false);
+  const roadScale = useRef(1);
+  const copies = useRef<(THREE.Group | null)[]>([]);
+  const offset = useRef(0);
+
+  useEffect(() => {
+    let disposed = false;
+    const loader = new GLTFLoader();
+    loader.load(
+      roadHdUrl,
+      (gltf) => {
+        if (disposed) return;
+        const box = new THREE.Box3().setFromObject(gltf.scene);
+        const sz = new THREE.Vector3();
+        box.getSize(sz);
+        const length = Math.max(sz.x, sz.z);
+        roadScale.current = ROAD_TILE / Math.max(0.001, length);
+        setRoadScene(gltf.scene);
+      },
+      undefined,
+      () => {
+        if (!disposed) setRoadFailed(true);
+      }
+    );
+    return () => {
+      disposed = true;
+    };
+  }, []);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(0.05, delta);
+    offset.current = (offset.current + (speedMps ?? 0) * dt) % ROAD_TILE;
+    copies.current.forEach((c, i) => {
+      if (c) {
+        c.position.z = -ROAD_TILE * 1.5 + offset.current + i * ROAD_TILE;
+      }
+    });
+  });
+
+  if (roadScene && !roadFailed) {
+    return (
+      <group>
+        {[0, 1, 2, 3].map((i) => (
+          <primitive
+            key={i}
+            object={roadScene.clone()}
+            scale={roadScale.current}
+            ref={(o: THREE.Group | null) => {
+              copies.current[i] = o;
+            }}
+          />
+        ))}
+      </group>
+    );
+  }
+
+  // Fallback: procedural asphalt + scrolling centre dashes.
+  return (
+    <group>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]}>
+        <planeGeometry args={[5, 28]} />
+        <meshStandardMaterial color="#20262F" roughness={0.95} metalness={0.05} />
+      </mesh>
+      {[-2.25, 2.25].map((x) => (
+        <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.002, 0]}>
+          <planeGeometry args={[0.12, 28]} />
+          <meshStandardMaterial color="#9AA7B8" roughness={0.8} />
+        </mesh>
+      ))}
+      {Array.from({ length: 12 }).map((_, i) => (
+        <mesh key={i} position={[0, 0.005, -13.6 + i * 2.4]}>
+          <planeGeometry args={[0.17, 1.15]} />
+          <meshStandardMaterial color="#C8D2DF" roughness={0.7} />
+        </mesh>
+      ))}
+    </group>
+  );
+}
+
 function CarModel({
   category,
   speedMps,
@@ -120,7 +225,6 @@ function CarModel({
   const [scene, setScene] = useState<THREE.Group | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const model = useRef<THREE.Group>(null);
-  const dashRef = useRef<THREE.Group>(null);
   const flashLightRef = useRef<THREE.PointLight>(null);
   const flashRingRef = useRef<THREE.Mesh>(null);
   const brakeMatL = useRef<THREE.MeshStandardMaterial>(null);
@@ -141,7 +245,14 @@ function CarModel({
     loader.load(
       def.model,
       (gltf) => {
-        if (!disposed) setScene(gltf.scene);
+        if (disposed) return;
+        // Author layouts vary: rotate the whole scene so the length axis runs
+        // along z and the front points to +z before the layout normalizes it.
+        if (def.preRotateY) {
+          gltf.scene.rotation.y = def.preRotateY;
+          gltf.scene.updateMatrixWorld(true);
+        }
+        setScene(gltf.scene);
       },
       undefined,
       (err) => {
@@ -151,23 +262,30 @@ function CarModel({
     return () => {
       disposed = true;
     };
-  }, [def.model]);
+  }, [def.model, def.preRotateY]);
 
   // Collect wheel meshes and their axle axes (the local axis of smallest
   // extent) so wheels spin in the right plane regardless of model layout.
-  // Front wheels (name contains "front") also steer — they yaw around the
-  // vertical axis with cornering instead of spinning straight ahead.
+  // Names vary per pack (wheel/tire/tyre + Sketchfab's "tyer" typo), and some
+  // models (Land Cruiser) name wheels without "front", so front wheels are
+  // ALSO classified geometrically: any wheel whose center sits ahead of the
+  // model's z-center is a front wheel (front = +z for every model we ship).
   useEffect(() => {
     if (!scene) {
       return;
     }
+    const modelBox = new THREE.Box3().setFromObject(scene);
+    const modelCenterZ = (modelBox.min.z + modelBox.max.z) / 2;
     const found: THREE.Object3D[] = [];
     const axes: THREE.Vector3[] = [];
     const fronts = new Set<THREE.Object3D>();
     scene.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh && /wheel/i.test(o.name)) {
+      if ((o as THREE.Mesh).isMesh && /wheel|tire|tyre|tyer/i.test(o.name)) {
         found.push(o);
-        if (/front/i.test(o.name)) {
+        o.updateWorldMatrix(true, false);
+        const w = new THREE.Vector3();
+        o.getWorldPosition(w);
+        if (/front/i.test(o.name) || w.z > modelCenterZ) {
           fronts.add(o);
         }
         const box = new THREE.Box3().setFromObject(o);
@@ -204,13 +322,18 @@ function CarModel({
     box.getSize(size);
     box.getCenter(center);
     // Normalize whatever source scale the model was authored at so it fills
-    // the frame: target overall length ~2.6 units at scale 1.0.
-    const baseScale = 2.6 / size.x;
+    // the frame. The long axis is x on the Kenney pack but z on the Sketchfab
+    // cars/trucks — normalize by the MAX horizontal extent so either works.
+    const baseScale = 2.6 / Math.max(size.x, size.z);
+    // Pitch pivot sits near the rear axle along the model's LENGTH axis.
+    const longAxisX = size.x >= size.z;
+    const offsetX = longAxisX ? -(center.x + size.x * 0.28) : -center.x;
+    const offsetZ = longAxisX ? -center.z : -(center.z + size.z * 0.28);
     return {
       baseScale,
-      offsetX: -(center.x + size.x * 0.28), // push pivot back toward the rear axle
+      offsetX,
       offsetY: -box.min.y,
-      offsetZ: -center.z,
+      offsetZ,
       brakeX: size.x * 0.32,
       brakeY: size.y * 0.5,
       brakeZ: box.min.z + size.z * 0.01,
@@ -239,16 +362,37 @@ function CarModel({
   // physics state (lane drift, brake glow) instead of pixel-guessing.
   useEffect(() => {
     if (typeof __DEV__ !== "undefined" && __DEV__ && typeof window !== "undefined") {
-      (window as unknown as { __dp3d?: () => unknown }).__dp3d = () => ({
-        lane: sim.current.lane,
-        yaw: sim.current.yaw,
-        steer: sim.current.steer,
-        braking: sim.current.braking,
-        brakeGlow: sim.current.brakeGlow,
-        pitch: sim.current.pitch,
-        roll: sim.current.roll,
-        bounce: sim.current.bounce,
-      });
+      (window as unknown as { __dp3d?: () => unknown }).__dp3d = () => {
+        let box = null;
+        let rawBox = null;
+        if (model.current) {
+          const b = new THREE.Box3().setFromObject(model.current);
+          const sz = new THREE.Vector3();
+          const c = new THREE.Vector3();
+          b.getSize(sz);
+          b.getCenter(c);
+          box = { size: sz.toArray().map((v) => +v.toFixed(3)), center: c.toArray().map((v) => +v.toFixed(3)) };
+          const sceneNode = model.current.children.find((ch) => (ch as THREE.Group).isGroup || (ch as THREE.Mesh).isMesh) as THREE.Object3D | undefined;
+          if (sceneNode) {
+            const rb = new THREE.Box3().setFromObject(sceneNode);
+            rawBox = { size: rb.getSize(new THREE.Vector3()).toArray().map((v) => +v.toFixed(3)) };
+          }
+        }
+        return {
+          lane: sim.current.lane,
+          yaw: sim.current.yaw,
+          steer: sim.current.steer,
+          braking: sim.current.braking,
+          brakeGlow: sim.current.brakeGlow,
+          pitch: sim.current.pitch,
+          roll: sim.current.roll,
+          bounce: sim.current.bounce,
+          wheels: wheels.current.length,
+          box,
+          rawBox,
+          groupScale: model.current ? model.current.scale.x : null,
+        };
+      };
     }
   }, []);
 
@@ -317,7 +461,7 @@ function CarModel({
     // each frame the wheel quaternion is rebuilt as steerQ * spinQ so the yaw
     // holds at a fixed angle while the axle rotation accumulates — steering
     // and rolling stack correctly without drifting.
-    if (!paused) {
+    if (!paused && def.wheelSpin) {
       const spin = speed * 3.2 * dt;
       const steerYaw = s.steer;
       const up = new THREE.Vector3(0, 1, 0);
@@ -338,10 +482,6 @@ function CarModel({
       }
     }
 
-    // Scrolling centre dashes stream toward the camera at road speed.
-    if (dashRef.current) {
-      dashRef.current.position.z = s.dashOffset;
-    }
     if (brakeMatL.current) {
       brakeMatL.current.emissiveIntensity = s.brakeGlow * 2.6;
     }
@@ -403,27 +543,9 @@ function CarModel({
 
       {showHud ? (
         <>
-          {/* Asphalt road — the car stays put while the dashes stream past */}
-          <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]}>
-            <planeGeometry args={[5, 28]} />
-            <meshStandardMaterial color="#20262F" roughness={0.95} metalness={0.05} />
-          </mesh>
-          {/* Solid edge lines */}
-          {[-2.25, 2.25].map((x) => (
-            <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.002, 0]}>
-              <planeGeometry args={[0.12, 28]} />
-              <meshStandardMaterial color="#9AA7B8" roughness={0.8} />
-            </mesh>
-          ))}
-          {/* Scrolling centre dashes — speed feels real, not just numbers */}
-          <group ref={dashRef} position={[0, 0.005, 0]}>
-            {Array.from({ length: 12 }).map((_, i) => (
-              <mesh key={i} position={[0, 0, -13.6 + i * 2.4]}>
-                <planeGeometry args={[0.17, 1.15]} />
-                <meshStandardMaterial color="#C8D2DF" roughness={0.7} />
-              </mesh>
-            ))}
-          </group>
+          {/* Road — user's road_hd.glb (tiled + scrolling) with procedural
+              fallback until it loads. */}
+          <GlbRoad speedMps={speedMps} />
 
           {/* Critical-event flash ring + red light */}
           <mesh ref={flashRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
@@ -494,7 +616,7 @@ function Scene(props: Props) {
 
 export function Vehicle3DView(props: Props) {
   const width = props.width ?? 320;
-  const height = Math.round(width * 0.62);
+  const height = props.height ?? Math.round(width * 0.62);
   return (
     <View style={[styles.wrap, { width, height }]} pointerEvents="none">
       <Canvas

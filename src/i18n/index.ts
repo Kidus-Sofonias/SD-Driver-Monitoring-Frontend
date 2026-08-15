@@ -2,7 +2,7 @@ import { useApp } from "../state/AppContext";
 
 export type LanguageMode = "en" | "am" | "om";
 
-type TranslationKey =
+export type TranslationKey =
   | "home"
   | "drivers"
   | "driver_record"
@@ -268,6 +268,37 @@ type TranslationKey =
   | "vehicle_mass"
   | "vehicle_3d"
   | "live_vehicle_motion"
+  | "step_of"
+  | "back"
+  | "next"
+  | "finish"
+  | "transmission"
+  | "auto"
+  | "manual"
+  | "phone_placement"
+  | "mount_dashboard"
+  | "cupholder"
+  | "pocket"
+  | "lap"
+  | "phone_placement_help"
+  | "load_level"
+  | "load_light"
+  | "load_normal"
+  | "load_heavy"
+  | "load_level_help"
+  | "road_context"
+  | "city"
+  | "highway"
+  | "mixed"
+  | "road_context_help"
+  | "step_vehicle_title"
+  | "step_vehicle_help"
+  | "step_drivetrain_title"
+  | "step_drivetrain_help"
+  | "step_context_title"
+  | "step_context_help"
+  | "step_review_title"
+  | "step_review_help"
   | "trip_replay"
   | "replay_title"
   | "play"
@@ -543,6 +574,37 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     vehicle_mass: "Mass",
     vehicle_3d: "3D vehicle",
     live_vehicle_motion: "Live vehicle motion",
+    step_of: "Step {current} of {total}",
+    back: "Back",
+    next: "Next",
+    finish: "Finish",
+    transmission: "Transmission",
+    auto: "Automatic",
+    manual: "Manual",
+    phone_placement: "Where do you keep your phone?",
+    mount_dashboard: "Dashboard mount",
+    cupholder: "Cupholder",
+    pocket: "Pocket",
+    lap: "Lap",
+    phone_placement_help: "A mounted phone barely moves — this tunes when we warn you about handling it.",
+    load_level: "Typical load",
+    load_light: "Light",
+    load_normal: "Normal",
+    load_heavy: "Heavy",
+    load_level_help: "A heavy load lengthens braking distance, so thresholds adjust.",
+    road_context: "Where do you mostly drive?",
+    city: "City",
+    highway: "Highway",
+    mixed: "Mixed",
+    road_context_help: "Sets speed expectations for overspeed detection.",
+    step_vehicle_title: "Your vehicle",
+    step_vehicle_help: "Category, make and size set the mass that drives every detection threshold.",
+    step_drivetrain_title: "Drivetrain",
+    step_drivetrain_help: "Drive type and transmission refine acceleration and braking expectations.",
+    step_context_title: "Driving context",
+    step_context_help: "Phone placement, load and roads let the model read your trips correctly.",
+    step_review_title: "Review",
+    step_review_help: "This is what tunes your detection. You can change it anytime in Settings.",
     trip_replay: "Trip replay",
     replay_title: "Synchronized replay",
     play: "Play",
@@ -817,6 +879,37 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     vehicle_mass: "ክብደት",
     vehicle_3d: "3D ተሽከርካሪ",
     live_vehicle_motion: "የቀጥታ ተሽከርካሪ እንቅስቃሴ",
+    step_of: "ደረጃ {current} ከ {total}",
+    back: "ተመለስ",
+    next: "ቀጣይ",
+    finish: "ጨርስ",
+    transmission: "የማርሽ አይነት",
+    auto: "ኦቶማቲክ",
+    manual: "ማንዋል",
+    phone_placement: "ስልክዎን የት ያስቀምጣሉ?",
+    mount_dashboard: "ዳሽቦርድ መቆሚያ",
+    cupholder: "ጽዋ መያዣ",
+    pocket: "ኪስ",
+    lap: "ጭን",
+    phone_placement_help: "የተስተካከለ ስልክ ብዙም አይንቀሳቀስም — ስለዚህ ሲይዙት ማስጠንቀቂያው ይስተካከላል።",
+    load_level: "የጭነት መጠን",
+    load_light: "ቀላል",
+    load_normal: "መደበኛ",
+    load_heavy: "ከባድ",
+    load_level_help: "ከባድ ጭነት የብሬክ ርቀትን ያራዝመዋል፣ ስለዚህ መለኪያዎቹ ይስተካከላሉ።",
+    road_context: "በብዛት የት ይነዳሉ?",
+    city: "ከተማ",
+    highway: "አውራ ጎዳና",
+    mixed: "የተደባለቀ",
+    road_context_help: "ከመጠን በላይ የፍጥነት መለየትን ፍጥነት ግምት ያዘጋጃል።",
+    step_vehicle_title: "ተሽከርካሪዎ",
+    step_vehicle_help: "ምድብ፣ አምራች እና መጠን ሁሉንም የመለየት መለኪያዎችን የሚወስነውን ክብደት ያዘጋጃሉ።",
+    step_drivetrain_title: "የማርሽ ስርዓት",
+    step_drivetrain_help: "የመንዳት አይነት እና ማርሽ የማጣደፍ እና የብሬክ ግምቶችን ያጣራሉ።",
+    step_context_title: "የመንዳት አውድ",
+    step_context_help: "የስልክ አቀማመጥ፣ ጭነት እና መንገዶች ሞዴሉ ጉዞዎችዎን በትክክል እንዲያነብ ያደርጋሉ።",
+    step_review_title: "ግምገማ",
+    step_review_help: "ይህ መለየትዎን የሚያስተካክል ነው። በማንኛውም ጊዜ በቅንብሮች መቀየር ይችላሉ።",
     trip_replay: "የጉዞ መልሶ ማጫወት",
     replay_title: "የተመሳሰለ መልሶ ማጫወት",
     play: "አጫውት",
@@ -1091,6 +1184,37 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     vehicle_mass: "Ulfaatina",
     vehicle_3d: "Konkolaataa 3D",
     live_vehicle_motion: "Sochii konkolaataa yeroo dhugaa",
+    step_of: "Tarkaanfii {current} kan {total}",
+    back: "Deebi'i",
+    next: "Itti fufi",
+    finish: "Fixi",
+    transmission: "Gosa maashinaa",
+    auto: "Otomaatikii",
+    manual: "Harkaa",
+    phone_placement: "Bilbilli kee eessa taa'a?",
+    mount_dashboard: "Maxxanuu dashboard",
+    cupholder: "Qabduu kubbaayaa",
+    pocket: "Kiisaa",
+    lap: "Safaara",
+    phone_placement_help: "Bilbilli maxxanee xiqqoo socho'a — kuni yeroo bilbila qabattu akeekkachiisa sirreessa.",
+    load_level: "Sadarkaa ba'aa",
+    load_light: "Saldaa",
+    load_normal: "Idilee",
+    load_heavy: "Ulfaataa",
+    load_level_help: "Ba'aan ulfaataan fageenya dhaabbii dheeressa; kanaaf safartoonni sirreeffamu.",
+    road_context: "Yeroo baay'ee eessa oofta?",
+    city: "Magaalaa",
+    highway: "Karaa guddaa",
+    mixed: "Makamaa",
+    road_context_help: "Safartuu saffisaa overspeed fiixessu.",
+    step_vehicle_title: "Konkolaataa kee",
+    step_vehicle_help: "Gosa, uumamaa fi hamma konkolaataa keetii safara ulfinaa kan safartoota hundaa murteessu.",
+    step_drivetrain_title: "Sistimii maashinaa",
+    step_drivetrain_help: "Gosa oofichaa fi maashinaan saffisa fi dhaabbii murteessu.",
+    step_context_title: "Haala oofichaa",
+    step_context_help: "Iddoo bilbilaa, ba'aa fi karaaleen mootoo gorii kee sirriitti dubbisu.",
+    step_review_title: "Irra deebi'i ilaali",
+    step_review_help: "Kuni adda baasuu kee sirreessa. Yeroo kamillee Settings keessatti jijjiiruu dandeessa.",
     trip_replay: "Deebii imalaa",
     replay_title: "Deebii wal-simame",
     play: "Tapha",

@@ -50,6 +50,7 @@ export function TripDetailScreen({ onBack }: Props) {
   const [liveRoute, setLiveRoute] = useState<TripRoute | null>(null);
   // Phase 7 replay: raw sensor timeline loaded once per trip.
   const [replaySamples, setReplaySamples] = useState<TripSample[]>([]);
+  const [replayPoint, setReplayPoint] = useState<{ lat: number; lon: number } | null>(null);
   const [replayLoading, setReplayLoading] = useState(false);
 
   useEffect(() => {
@@ -250,12 +251,31 @@ export function TripDetailScreen({ onBack }: Props) {
             </View>
             <StatusPill label={`${replaySamples.length} ${t("samples_word")}`} tone="neutral" />
           </View>
-          <ReplayTimeline
-            samples={replaySamples}
-            events={detail.events}
-            category={"vehicle_category" in detail ? (detail as { vehicle_category?: string | null }).vehicle_category ?? null : null}
-            vehicleWidth={Math.min(300, Math.max(220, width - 80))}
-          />
+          <View style={isWide ? styles.replayWideRow : null}>
+            <View style={styles.replayMain}>
+              <ReplayTimeline
+                samples={replaySamples}
+                events={detail.events}
+                category={"vehicle_category" in detail ? (detail as { vehicle_category?: string | null }).vehicle_category ?? null : null}
+                vehicleWidth={isWide ? Math.min(440, Math.max(320, width * 0.36)) : Math.min(320, Math.max(240, width - 80))}
+                onCurrentPoint={setReplayPoint}
+              />
+            </View>
+            <View style={styles.replayMap}>
+              <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("map_and_route")}</Text>
+              {"route" in detail && (detail as { route?: { points?: Array<{ lat: number; lon: number; ts: string }> } }).route?.points &&
+              (detail as { route?: { points?: Array<{ lat: number; lon: number; ts: string }> } }).route!.points!.length >= 2 ? (
+                <RoutePreview
+                  points={
+                    (detail as { route: { points: Array<{ lat: number; lon: number; ts: string }> } }).route.points as never
+                  }
+                  height={220}
+                  showLegend
+                  currentPoint={replayPoint}
+                />
+              ) : null}
+            </View>
+          </View>
         </Card>
       ) : !isLive && replayLoading ? (
         <Card>
@@ -688,6 +708,20 @@ const styles = StyleSheet.create({
   liveVehicleStage: {
     alignItems: "center",
     marginVertical: spacing.sm,
+  },
+  replayWideRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.lg,
+  },
+  replayMain: {
+    flex: 2,
+    minWidth: 320,
+  },
+  replayMap: {
+    flex: 1,
+    minWidth: 260,
+    gap: spacing.sm,
   },
   cardHeaderRow: {
     flexDirection: "row",

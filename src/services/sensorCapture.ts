@@ -2,7 +2,7 @@ import * as Location from "expo-location";
 import { Accelerometer, Gyroscope, type AccelerometerMeasurement, type GyroscopeMeasurement } from "expo-sensors";
 import { Platform } from "react-native";
 
-import { PhoneHandlingDetector } from "./phoneHandling";
+import { PhoneHandlingDetector, type PhonePlacement } from "./phoneHandling";
 
 import { SAMPLE_BURST_SECONDS, SAMPLE_BURST_SIZE, SENSOR_GPS_INTERVAL_MS, SENSOR_MOTION_INTERVAL_MS, SENSOR_DISTANCE_INTERVAL_M } from "../config/constants";
 import type { SensorSample } from "../types/api";
@@ -461,6 +461,11 @@ export class PhoneSensorCollector {
       lastSampleAt: this.lastSampleAt,
       handlingActive: Date.now() < this.handlingActiveUntil && this.handlingActive,
     };
+  }
+
+  /** Tune phone-handling detection for where the phone is kept while driving. */
+  setPhonePlacement(placement: string | null | undefined): void {
+    this.handlingDetector.setPhonePlacement(placement as PhonePlacement | null | undefined);
   }
 
   async start(): Promise<SensorCaptureSnapshot> {

@@ -717,6 +717,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (!session.user.is_admin) {
       try {
         const vehicleProfile = await api.getVehicleProfile(apiBaseUrl, session.token.access_token);
+        collectorRef.current.setPhonePlacement(vehicleProfile?.phone_placement);
         setState((current) => ({ ...current, vehicleProfile, vehicleProfileLoading: false }));
       } catch {
         setState((current) => ({ ...current, vehicleProfile: null, vehicleProfileLoading: false }));
@@ -825,6 +826,7 @@ export function AppProvider({ children }: PropsWithChildren) {
         state.session!.token.access_token,
         input
       );
+      collectorRef.current.setPhonePlacement(vehicleProfile?.phone_placement);
       setState((current) => ({ ...current, vehicleProfile, vehicleProfileLoading: false }));
     });
   }

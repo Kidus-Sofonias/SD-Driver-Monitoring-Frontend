@@ -26,6 +26,8 @@ type Props = {
   category?: string | null;
   vehicleWidth?: number;
   showVehicle?: boolean;
+  /** Fires with the replayed sample's GPS position whenever the scrub moves. */
+  onCurrentPoint?: (point: { lat: number; lon: number } | null) => void;
 };
 
 type DerivedMotion = {
@@ -56,7 +58,17 @@ function formatElapsed(ms: number) {
   return `${minutes}:${seconds.toString().padStart(2, "0")}`;
 }
 
-export function ReplayTimeline({ samples, events, category, vehicleWidth = 300, showVehicle = true }: Props) {
+const SEEK_STEP_SECONDS = 10;
+const ARROW_STEP_SECONDS = 5;
+
+export function ReplayTimeline({
+  samples,
+  events,
+  category,
+  vehicleWidth = 380,
+  showVehicle = true,
+  onCurrentPoint,
+}: Props) {
   const colors = useThemeColors();
   const { t } = useI18n();
 
@@ -127,6 +139,17 @@ export function ReplayTimeline({ samples, events, category, vehicleWidth = 300, 
   const current = samples[index];
   const speedKmh = current?.speed_mps != null ? Math.max(0, Math.round(current.speed_mps * 3.6)) : null;
 
+  // Surface the replayed GPS position so a map beside the replay can follow it.
+  useEffect(() => {
+    const sample = samples[index];
+    if (onCurrentPoint) {
+      onCurrentPoint(
+        sample && sample.lat != null && sample.lon != null ? { lat: sample.lat, lon: sample.lon } : null
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index]);
+
   // Event markers: fraction position of each event on the track + label.
   const markers = useMemo(() => {
     if (!samples.length || !events.length) {
@@ -162,6 +185,95 @@ export function ReplayTimeline({ samples, events, category, vehicleWidth = 300, 
     indexRef.current = target;
     setIndex(target);
   }
+
+  function seekBySeconds(seconds: number) {
+    if (!samples.length) {
+      return;
+    }
+    const currentTs = new Date(samples[indexRef.current].ts).getTime();
+    const targetTs = currentTs + seconds * 1000;
+    let nearest = indexRef.current;
+    let best = Infinity;
+    samples.forEach((sample, i) => {
+      const d = Math.abs(new Date(sample.ts).getTime() - targetTs);
+      if (d < best) {
+        best = d;
+        nearest = i;
+      }
+    });
+    indexRef.current = nearest;
+    setIndex(nearest);
+  }
+
+  function togglePlay() {
+    if (!playingRef.current && indexRef.current >= samples.length - 1) {
+      indexRef.current = 0;
+      setIndex(0);
+    }
+    setPlaying((p) => !p);
+  }
+
+  // YouTube-style keyboard shortcuts: Space/K = play/pause, J/L = -10s/+10s,
+  // ArrowLeft/Right = -5s/+5s, Home/End = start/end, 0-9 = jump to percent.
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)
+      ) {
+        return;
+      }
+      switch (e.key) {
+        case " ":
+        case "k":
+        case "K":
+          e.preventDefault();
+          togglePlay();
+          break;
+        case "j":
+        case "J":
+          e.preventDefault();
+          seekBySeconds(-SEEK_STEP_SECONDS);
+          break;
+        case "l":
+        case "L":
+          e.preventDefault();
+          seekBySeconds(SEEK_STEP_SECONDS);
+          break;
+        case "ArrowLeft":
+          e.preventDefault();
+          seekBySeconds(-ARROW_STEP_SECONDS);
+          break;
+        case "ArrowRight":
+          e.preventDefault();
+          seekBySeconds(ARROW_STEP_SECONDS);
+          break;
+        case "Home":
+          e.preventDefault();
+          indexRef.current = 0;
+          setIndex(0);
+          break;
+        case "End":
+          e.preventDefault();
+          indexRef.current = samples.length - 1;
+          setIndex(samples.length - 1);
+          break;
+        default: {
+          const n = Number(e.key);
+          if (!Number.isNaN(n) && n >= 0 && n <= 9 && samples.length > 1) {
+            e.preventDefault();
+            const target = Math.round((n / 9) * (samples.length - 1));
+            indexRef.current = target;
+            setIndex(target);
+          }
+        }
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [samples.length]);
 
   // Bump the critical flash whenever the replayed sample sits on a critical event.
   useEffect(() => {
@@ -246,21 +358,8 @@ export function ReplayTimeline({ samples, events, category, vehicleWidth = 300, 
         </Pressable>
       </View>
 
-      {/* Transport controls */}
+      {/* Transport controls — YouTube-style: restart, -10s, play/pause, +10s, end */}
       <View style={styles.controls}>
-        <Pressable
-          onPress={() => {
-            if (!playing && indexRef.current >= samples.length - 1) {
-              indexRef.current = 0;
-              setIndex(0);
-            }
-            setPlaying((p) => !p);
-          }}
-          style={[styles.transportButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
-        >
-          <Text style={[styles.transportIcon, { color: colors.heading }]}>{playing ? "❚❚" : "▶"}</Text>
-          <Text style={[styles.transportLabel, { color: colors.muted }]}>{playing ? t("pause") : t("play")}</Text>
-        </Pressable>
         <Pressable
           onPress={() => {
             indexRef.current = 0;
@@ -268,8 +367,42 @@ export function ReplayTimeline({ samples, events, category, vehicleWidth = 300, 
             setPlaying(false);
           }}
           style={[styles.transportButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+          accessibilityRole="button"
         >
-          <Text style={[styles.transportLabel, { color: colors.muted }]}>⏮ {t("restart")}</Text>
+          <Text style={[styles.transportLabel, { color: colors.muted }]}>⏮</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => seekBySeconds(-SEEK_STEP_SECONDS)}
+          style={[styles.transportButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+          accessibilityRole="button"
+        >
+          <Text style={[styles.transportLabel, { color: colors.muted }]}>⏪ 10s</Text>
+        </Pressable>
+        <Pressable
+          onPress={togglePlay}
+          style={[styles.playButton, { backgroundColor: colors.accentStrong }]}
+          accessibilityRole="button"
+        >
+          <Text style={[styles.playIcon, { color: "#08111C" }]}>{playing ? "❚❚" : "▶"}</Text>
+          <Text style={[styles.playLabel, { color: "#08111C" }]}>{playing ? t("pause") : t("play")}</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => seekBySeconds(SEEK_STEP_SECONDS)}
+          style={[styles.transportButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+          accessibilityRole="button"
+        >
+          <Text style={[styles.transportLabel, { color: colors.muted }]}>10s ⏩</Text>
+        </Pressable>
+        <Pressable
+          onPress={() => {
+            indexRef.current = samples.length - 1;
+            setIndex(samples.length - 1);
+            setPlaying(false);
+          }}
+          style={[styles.transportButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+          accessibilityRole="button"
+        >
+          <Text style={[styles.transportLabel, { color: colors.muted }]}>⏭</Text>
         </Pressable>
         <View style={styles.timeWrap}>
           <Text style={[styles.timeText, { color: colors.heading }]}>{formatElapsed(elapsedMs)}</Text>
@@ -278,6 +411,10 @@ export function ReplayTimeline({ samples, events, category, vehicleWidth = 300, 
           </Text>
         </View>
       </View>
+      {/* Keyboard hints */}
+      <Text style={[styles.kbdHint, { color: colors.muted }]}>
+        Space/K play · J/L ±10s · ←/→ ±5s · Home/End · 0-9 jump
+      </Text>
 
       {currentEvent ? (
         <View style={[styles.eventBanner, { backgroundColor: colors.panelRaised, borderColor: currentEvent.event_type === "emergency_brake" ? colors.highRisk : colors.line }]}>
@@ -371,9 +508,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  transportIcon: {
+  playButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  playIcon: {
     fontSize: type.body,
+    fontWeight: "900",
+  },
+  playLabel: {
+    fontSize: type.caption,
     fontWeight: "800",
+    fontFamily: fontFamily.heading,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
   },
   transportLabel: {
     fontSize: type.caption,
@@ -381,6 +533,11 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.heading,
     letterSpacing: 0.4,
     textTransform: "uppercase",
+  },
+  kbdHint: {
+    fontSize: type.caption,
+    fontFamily: fontFamily.body,
+    opacity: 0.75,
   },
   timeWrap: {
     flex: 1,
