@@ -14,11 +14,17 @@ import truckUrl from "../../assets/models/kenney/truck.glb";
 // Phase 3c: user-provided Sketchfab models (see assets/models/CREDITS.md).
 // All four are authored with the FRONT at +z (verified by wheel positions and
 // roof profile), matching the Kenney convention, so no orientation flip.
-import bydSeagullUrl from "../../assets/models/sketchfab/byd_seagull.glb";
-import landCruiserUrl from "../../assets/models/sketchfab/land_cruiser.glb";
-import osakaBusUrl from "../../assets/models/sketchfab/osaka_bus.glb";
 import tataSignaUrl from "../../assets/models/sketchfab/tata_signa.glb";
 import roadHdUrl from "../../assets/models/sketchfab/road_hd.glb";
+// Phase 9: realistic per-class models (see assets/models/CREDITS.md). These
+// replace the stylized defaults: Generic Sedan (Z-axis, front +z), Pajero 4WD
+// (Z-axis), Hilux pickup + Van (X-axis, rotated via preRotateY), Busscar
+// Micruss bus (Z-axis, front +z, with separate rim+tire wheel meshes).
+import realisticSedanUrl from "../../assets/models/sketchfab/realistic/generic_sedan.glb";
+import realisticSuvUrl from "../../assets/models/sketchfab/realistic/pajero_4wd.glb";
+import realisticPickupUrl from "../../assets/models/sketchfab/realistic/hilux_pickup.glb";
+import realisticVanUrl from "../../assets/models/sketchfab/realistic/van.glb";
+import realisticBusUrl from "../../assets/models/sketchfab/realistic/busscar_micruss.glb";
 import { useThemeColors } from "../theme/useTheme";
 
 /**
@@ -74,14 +80,15 @@ const VEHICLE_DEFS: Record<
     preRotateY?: number;
   }
 > = {
-  sedan: { model: bydSeagullUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, laneGain: 0.30, laneRate: 2.2, maxLane: 1.5, yawGain: 0.055, maxYaw: 0.30, steerGain: 1.2, maxSteer: 0.55, scale: 1.0, wheelSpin: false },
-  other: { model: bydSeagullUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, laneGain: 0.30, laneRate: 2.2, maxLane: 1.5, yawGain: 0.055, maxYaw: 0.30, steerGain: 1.2, maxSteer: 0.55, scale: 1.0, wheelSpin: false },
-  suv: { model: landCruiserUrl, rate: 5.6, pitchGain: 3.0, rollGain: 2.7, bounceGain: 7.5, maxPitch: 9, maxRoll: 8, maxBounce: 6, laneGain: 0.28, laneRate: 2.1, maxLane: 1.5, yawGain: 0.050, maxYaw: 0.28, steerGain: 1.15, maxSteer: 0.50, scale: 1.12, wheelSpin: true },
-  pickup: { model: pickupUrl, rate: 5.2, pitchGain: 2.9, rollGain: 2.6, bounceGain: 7.0, maxPitch: 9, maxRoll: 8, maxBounce: 6, laneGain: 0.26, laneRate: 2.0, maxLane: 1.5, yawGain: 0.048, maxYaw: 0.27, steerGain: 1.1, maxSteer: 0.48, scale: 1.18, wheelSpin: true },
-  van: { model: vanUrl, rate: 4.6, pitchGain: 2.6, rollGain: 2.4, bounceGain: 6.0, maxPitch: 8, maxRoll: 7, maxBounce: 5, laneGain: 0.24, laneRate: 1.9, maxLane: 1.5, yawGain: 0.045, maxYaw: 0.25, steerGain: 1.05, maxSteer: 0.45, scale: 1.22, wheelSpin: true },
-  // Osaka bus is authored with its length along X (1087 x 290) — rotate it so
-  // the length runs along Z like every other model before layout normalizes it.
-  bus: { model: osakaBusUrl, rate: 3.2, pitchGain: 2.0, rollGain: 1.9, bounceGain: 4.5, maxPitch: 6, maxRoll: 6, maxBounce: 4, laneGain: 0.20, laneRate: 1.7, maxLane: 1.4, yawGain: 0.038, maxYaw: 0.22, steerGain: 1.0, maxSteer: 0.40, scale: 1.38, wheelSpin: false, preRotateY: -Math.PI / 2 },
+  sedan: { model: realisticSedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, laneGain: 0.30, laneRate: 2.2, maxLane: 1.5, yawGain: 0.055, maxYaw: 0.30, steerGain: 1.2, maxSteer: 0.55, scale: 1.0, wheelSpin: true },
+  other: { model: realisticSedanUrl, rate: 7.0, pitchGain: 3.6, rollGain: 3.2, bounceGain: 9.0, maxPitch: 10, maxRoll: 9, maxBounce: 7, laneGain: 0.30, laneRate: 2.2, maxLane: 1.5, yawGain: 0.055, maxYaw: 0.30, steerGain: 1.2, maxSteer: 0.55, scale: 1.0, wheelSpin: true },
+  suv: { model: realisticSuvUrl, rate: 5.6, pitchGain: 3.0, rollGain: 2.7, bounceGain: 7.5, maxPitch: 9, maxRoll: 8, maxBounce: 6, laneGain: 0.28, laneRate: 2.1, maxLane: 1.5, yawGain: 0.050, maxYaw: 0.28, steerGain: 1.15, maxSteer: 0.50, scale: 1.12, wheelSpin: true },
+  pickup: { model: realisticPickupUrl, rate: 5.2, pitchGain: 2.9, rollGain: 2.6, bounceGain: 7.0, maxPitch: 9, maxRoll: 8, maxBounce: 6, laneGain: 0.26, laneRate: 2.0, maxLane: 1.5, yawGain: 0.048, maxYaw: 0.27, steerGain: 1.1, maxSteer: 0.48, scale: 1.18, wheelSpin: true, preRotateY: Math.PI / 2 },
+  van: { model: realisticVanUrl, rate: 4.6, pitchGain: 2.6, rollGain: 2.4, bounceGain: 6.0, maxPitch: 8, maxRoll: 7, maxBounce: 5, laneGain: 0.24, laneRate: 1.9, maxLane: 1.5, yawGain: 0.045, maxYaw: 0.25, steerGain: 1.05, maxSteer: 0.45, scale: 1.22, wheelSpin: true, preRotateY: Math.PI / 2 },
+  // Busscar Micruss bus: authored length along Z (front at +z, verified by the
+  // front wheel positions at cz +8.6 vs rear at cz -5.4) with separate
+  // rim+tire wheel meshes so per-wheel spin works. No pre-rotation needed.
+  bus: { model: realisticBusUrl, rate: 3.2, pitchGain: 2.0, rollGain: 1.9, bounceGain: 4.5, maxPitch: 6, maxRoll: 6, maxBounce: 4, laneGain: 0.20, laneRate: 1.7, maxLane: 1.4, yawGain: 0.038, maxYaw: 0.22, steerGain: 1.0, maxSteer: 0.40, scale: 1.38, wheelSpin: true },
   heavy_truck: { model: tataSignaUrl, rate: 2.8, pitchGain: 1.8, rollGain: 1.7, bounceGain: 4.0, maxPitch: 6, maxRoll: 5, maxBounce: 4, laneGain: 0.19, laneRate: 1.6, maxLane: 1.4, yawGain: 0.035, maxYaw: 0.20, steerGain: 0.95, maxSteer: 0.38, scale: 1.3, wheelSpin: true },
   tractor_trailer: { model: truckUrl, rate: 2.4, pitchGain: 1.6, rollGain: 1.5, bounceGain: 3.6, maxPitch: 5, maxRoll: 5, maxBounce: 3.5, laneGain: 0.17, laneRate: 1.5, maxLane: 1.3, yawGain: 0.032, maxYaw: 0.18, steerGain: 0.9, maxSteer: 0.35, scale: 1.5, wheelSpin: true },
 };
@@ -128,12 +135,13 @@ type SpringState = {
 // Scrolling road surface. Tries the user-provided road_hd.glb first (tiled
 // end-to-end and streamed toward the camera at road speed); until it loads
 // (or if it fails) falls back to the procedural asphalt + centre dashes.
-const ROAD_TILE = 14;
+const ROAD_TILE = 22;
+const ROAD_WIDTH = 8;
 
 function GlbRoad({ speedMps }: { speedMps?: number | null }) {
   const [roadScene, setRoadScene] = useState<THREE.Group | null>(null);
   const [roadFailed, setRoadFailed] = useState(false);
-  const roadScale = useRef(1);
+  const roadScale = useRef<THREE.Vector3>(new THREE.Vector3(1, 1, 1));
   const copies = useRef<(THREE.Group | null)[]>([]);
   const offset = useRef(0);
 
@@ -147,8 +155,11 @@ function GlbRoad({ speedMps }: { speedMps?: number | null }) {
         const box = new THREE.Box3().setFromObject(gltf.scene);
         const sz = new THREE.Vector3();
         box.getSize(sz);
-        const length = Math.max(sz.x, sz.z);
-        roadScale.current = ROAD_TILE / Math.max(0.001, length);
+        // Scale non-uniformly: stretch the authored road so it is ROAD_WIDTH
+        // wide (x) and ROAD_TILE long (z) regardless of the source aspect.
+        const sx = ROAD_WIDTH / Math.max(0.001, sz.x);
+        const szz = ROAD_TILE / Math.max(0.001, sz.z);
+        roadScale.current.set(sx, 1, szz);
         setRoadScene(gltf.scene);
       },
       undefined,
@@ -188,24 +199,97 @@ function GlbRoad({ speedMps }: { speedMps?: number | null }) {
     );
   }
 
-  // Fallback: procedural asphalt + scrolling centre dashes.
+  // Fallback: procedural asphalt + scrolling centre dashes (wider, longer).
   return (
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]}>
-        <planeGeometry args={[5, 28]} />
+        <planeGeometry args={[8, 46]} />
         <meshStandardMaterial color="#20262F" roughness={0.95} metalness={0.05} />
       </mesh>
-      {[-2.25, 2.25].map((x) => (
+      {[-3.6, 3.6].map((x) => (
         <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.002, 0]}>
-          <planeGeometry args={[0.12, 28]} />
+          <planeGeometry args={[0.14, 46]} />
           <meshStandardMaterial color="#9AA7B8" roughness={0.8} />
         </mesh>
       ))}
-      {Array.from({ length: 12 }).map((_, i) => (
-        <mesh key={i} position={[0, 0.005, -13.6 + i * 2.4]}>
-          <planeGeometry args={[0.17, 1.15]} />
+      {Array.from({ length: 20 }).map((_, i) => (
+        <mesh key={i} position={[0, 0.005, -22.4 + i * 2.4]}>
+          <planeGeometry args={[0.18, 1.3]} />
           <meshStandardMaterial color="#C8D2DF" roughness={0.7} />
         </mesh>
+      ))}
+    </group>
+  );
+}
+
+// Deterministic pseudo-random from a seed (stable per building).
+function seededRand(seed: number) {
+  const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+// Simple box cityscape along both sides of the road, scrolling with it so the
+// sense of forward motion is stronger. Heights/colors vary deterministically.
+const BUILDING_COLORS = ["#2E3440", "#373E4E", "#3D4556", "#2A3140", "#414A5E"];
+
+function Cityscape({ speedMps }: { speedMps?: number | null }) {
+  const offset = useRef(0);
+  const tiles = useRef<(THREE.Group | null)[]>([]);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(0.05, delta);
+    offset.current = (offset.current + (speedMps ?? 0) * dt) % ROAD_TILE;
+    tiles.current.forEach((t, i) => {
+      if (t) {
+        t.position.z = -ROAD_TILE * 1.6 + offset.current + i * ROAD_TILE;
+      }
+    });
+  });
+
+  return (
+    <group>
+      {[0, 1, 2, 3, 4, 5].map((tile) => (
+        <group
+          key={tile}
+          ref={(o: THREE.Group | null) => {
+            tiles.current[tile] = o;
+          }}
+        >
+          {[-1, 1].map((side) => {
+            const count = 2 + Math.floor(seededRand(tile * 13 + side * 7) * 3);
+            const boxes: React.ReactNode[] = [];
+            for (let b = 0; b < count; b++) {
+              const r1 = seededRand(tile * 31 + side * 17 + b * 11);
+              const r2 = seededRand(tile * 47 + side * 23 + b * 19);
+              const h = 2.0 + r1 * 5.0;
+              const w = 2.0 + r2 * 2.2;
+              const x = side * (5.2 + r2 * 1.9);
+              const z = -ROAD_TILE / 2 + (b + 0.5) * (ROAD_TILE / count);
+              const color = BUILDING_COLORS[Math.floor(seededRand(tile * 61 + b * 29) * BUILDING_COLORS.length)];
+              boxes.push(
+                <group key={`${side}-${b}`} position={[x, h / 2, z]}>
+                  <mesh castShadow receiveShadow>
+                    <boxGeometry args={[w, h, 2.6]} />
+                    <meshStandardMaterial color={color} roughness={0.85} metalness={0.1} />
+                  </mesh>
+                  {/* lit windows on the road-facing side */}
+                  {Array.from({ length: Math.max(2, Math.floor(h * 1.6)) }).map((_, wi) => (
+                    <mesh key={wi} position={[0, -h / 2 + 0.55 + wi * 0.9, 1.31]}>
+                      <planeGeometry args={[w * 0.55, 0.35]} />
+                      <meshStandardMaterial
+                        color="#FFF3C4"
+                        emissive="#FFD27D"
+                        emissiveIntensity={0.85}
+                        roughness={0.4}
+                      />
+                    </mesh>
+                  ))}
+                </group>
+              );
+            }
+            return <group key={side}>{boxes}</group>;
+          })}
+        </group>
       ))}
     </group>
   );
@@ -275,31 +359,87 @@ function CarModel({
       return;
     }
     const modelBox = new THREE.Box3().setFromObject(scene);
+    const modelMinY = modelBox.min.y;
+    const modelHeight = Math.max(0.001, modelBox.max.y - modelBox.min.y);
+    const modelMinX = modelBox.min.x;
+    const modelMaxX = modelBox.max.x;
+    const modelMinZ = modelBox.min.z;
+    const modelMaxZ = modelBox.max.z;
+    const modelHalfX = Math.max(0.001, (modelMaxX - modelMinX) / 2);
+    const modelHalfZ = Math.max(0.001, (modelMaxZ - modelMinZ) / 2);
     const modelCenterZ = (modelBox.min.z + modelBox.max.z) / 2;
     const found: THREE.Object3D[] = [];
     const axes: THREE.Vector3[] = [];
     const fronts = new Set<THREE.Object3D>();
+    const named: THREE.Object3D[] = [];
+    const geo: THREE.Object3D[] = [];
     scene.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh && /wheel|tire|tyre|tyer/i.test(o.name)) {
-        found.push(o);
-        o.updateWorldMatrix(true, false);
-        const w = new THREE.Vector3();
-        o.getWorldPosition(w);
-        if (/front/i.test(o.name) || w.z > modelCenterZ) {
-          fronts.add(o);
-        }
-        const box = new THREE.Box3().setFromObject(o);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-        // Axle = thinnest local extent of the wheel geometry.
-        const axis =
-          size.x <= size.y && size.x <= size.z
-            ? new THREE.Vector3(1, 0, 0)
-            : size.z <= size.y
-              ? new THREE.Vector3(0, 0, 1)
-              : new THREE.Vector3(0, 1, 0);
-        axes.push(axis);
+      if (!(o as THREE.Mesh).isMesh) {
+        return;
       }
+      const mesh = o as THREE.Mesh;
+      o.updateWorldMatrix(true, false);
+      const box = new THREE.Box3().setFromObject(o);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+      const w = new THREE.Vector3();
+      o.getWorldPosition(w);
+      const isNamedWheel = /wheel|tire|tyre|tyer/i.test(o.name);
+      if (isNamedWheel) {
+        named.push(o);
+      } else {
+        // Geometric fallback: a wheel is a small mesh that is roughly round in
+        // the vertical plane (the two non-thinnest extents are within 50% and
+        // > 0.05 units), its axle is horizontal (thinnest dim is x or z, not
+        // y — that excludes flat horizontal plates), it sits in the lower
+        // half of the vehicle, and it hugs one of the model's sides. The
+        // thinnest extent becomes the spin axis (a wheel spins about its own
+        // axle, which points sideways).
+        const dims = [size.x, size.y, size.z];
+        let thinnest = 0;
+        if (dims[1] < dims[thinnest]) thinnest = 1;
+        if (dims[2] < dims[thinnest]) thinnest = 2;
+        const axleHorizontal = thinnest !== 1;
+        const otherA = dims[(thinnest + 1) % 3];
+        const otherB = dims[(thinnest + 2) % 3];
+        const roundish =
+          axleHorizontal &&
+          Math.min(otherA, otherB) > 0.05 &&
+          Math.min(otherA, otherB) / Math.max(otherA, otherB) > 0.5;
+        const lowEnough = center.y - modelMinY < modelHeight * 0.5;
+        const nearCorner =
+          (Math.abs(center.x - modelMinX) < modelHalfX * 0.55 ||
+            Math.abs(modelMaxX - center.x) < modelHalfX * 0.55) &&
+          (Math.abs(center.z - modelMinZ) < modelHalfZ * 0.55 ||
+            Math.abs(modelMaxZ - center.z) < modelHalfZ * 0.55);
+        if (roundish && lowEnough && nearCorner) {
+          geo.push(o);
+        }
+      }
+    });
+    // Prefer explicit names; fall back to geometric candidates only when the
+    // model doesn't name its wheels (Sketchfab realistic packs use Object_N).
+    const candidates = named.length > 0 ? named : geo;
+    candidates.forEach((o) => {
+      found.push(o);
+      const w = new THREE.Vector3();
+      o.getWorldPosition(w);
+      if (/front/i.test(o.name) || w.z > modelCenterZ) {
+        fronts.add(o);
+      }
+      const box = new THREE.Box3().setFromObject(o);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+      // Axle = thinnest local extent of the wheel geometry.
+      const axis =
+        size.x <= size.y && size.x <= size.z
+          ? new THREE.Vector3(1, 0, 0)
+          : size.z <= size.y
+            ? new THREE.Vector3(0, 0, 1)
+            : new THREE.Vector3(0, 1, 0);
+      axes.push(axis);
     });
     wheels.current = found;
     wheelAxes.current = axes;
@@ -574,8 +714,8 @@ function CameraRig({ lateralAccel }: { lateralAccel?: number | null }) {
     const dt = Math.min(0.05, delta);
     const target = clamp((lateralAccel ?? 0) * 0.09, -0.55, 0.55);
     x.current = spring(x.current, target, 2.2, dt);
-    camera.position.set(x.current, 2.6, 7.5);
-    camera.lookAt(x.current * 0.75, 0.5, 0);
+    camera.position.set(x.current, 3.1, 9.0);
+    camera.lookAt(x.current * 0.75, 0.55, 0);
   });
   return null;
 }
@@ -585,19 +725,22 @@ function Scene(props: Props) {
   return (
     <>
       <CameraRig lateralAccel={props.lateralAccel} />
-      <ambientLight intensity={0.65} />
-      <directionalLight position={[5, 8, 4]} intensity={1.6} castShadow />
-      <directionalLight position={[-5, 4, -3]} intensity={0.35} color="#BBD8FF" />
-      <spotLight position={[0, 6, 0]} angle={0.7} penumbra={1} intensity={0.6} color="#7DD3FC" />
+      {/* Brighter key/fill so the realistic GLBs read clearly */}
+      <ambientLight intensity={1.05} />
+      <hemisphereLight args={["#ffffff", "#9db4d0", 0.5]} />
+      <directionalLight position={[5, 8, 4]} intensity={2.1} castShadow />
+      <directionalLight position={[-5, 4, -3]} intensity={0.6} color="#BBD8FF" />
+      <spotLight position={[0, 6, 0]} angle={0.7} penumbra={1} intensity={0.9} color="#7DD3FC" />
 
       <CarModel {...props} />
 
       {props.showHud ? (
         <>
-          <ContactShadows position={[0, 0.001, 0]} opacity={0.5} scale={5.5} blur={2.4} far={2} resolution={256} color="#000000" />
+          <Cityscape speedMps={props.speedMps} />
+          <ContactShadows position={[0, 0.001, 0]} opacity={0.5} scale={6.5} blur={2.4} far={2} resolution={256} color="#000000" />
           <Grid
             position={[0, 0, 0]}
-            args={[12, 12]}
+            args={[16, 16]}
             cellSize={0.5}
             cellThickness={0.6}
             cellColor={colors.line}

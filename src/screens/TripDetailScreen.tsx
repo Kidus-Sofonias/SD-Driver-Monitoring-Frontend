@@ -25,11 +25,26 @@ type Props = {
   onBack: () => void;
 };
 
+/**
+ * Resolve the vehicle class for a trip's 3D replay. Trips recorded before
+ * vehicle-aware finalization carry no category (and the field only lives in
+ * `breakdown` on older payloads), so fall back to the driver's current
+ * vehicle profile — the seeded demo drivers always have one.
+ */
+function resolveTripCategory(
+  detail: unknown,
+  vehicleProfile: { category?: string | null } | null
+): string | null {
+  const d = (detail ?? null) as { breakdown?: Record<string, unknown>; vehicle_category?: string | null } | null;
+  const fromDetail = d?.vehicle_category ?? (d?.breakdown?.vehicle_category as string | undefined) ?? null;
+  return fromDetail ?? vehicleProfile?.category ?? null;
+}
+
 export function TripDetailScreen({ onBack }: Props) {
   const colors = useThemeColors();
   const { t, translateDynamic } = useI18n();
   const { width } = useWindowDimensions();
-  const { apiBaseUrl, busy, selectedReview, selectedTripDetail, selectedTripRoute, session, submitReview } = useApp();
+  const { apiBaseUrl, busy, selectedReview, selectedTripDetail, selectedTripRoute, session, submitReview, vehicleProfile } = useApp();
   const [mapOpen, setMapOpen] = useState(false);
   const [eventsExpanded, setEventsExpanded] = useState(true);
   const [reviewNotes, setReviewNotes] = useState("");
@@ -256,7 +271,7 @@ export function TripDetailScreen({ onBack }: Props) {
               <ReplayTimeline
                 samples={replaySamples}
                 events={detail.events}
-                category={"vehicle_category" in detail ? (detail as { vehicle_category?: string | null }).vehicle_category ?? null : null}
+                category={resolveTripCategory(detail, vehicleProfile)}
                 vehicleWidth={isWide ? Math.min(440, Math.max(320, width * 0.36)) : Math.min(320, Math.max(240, width - 80))}
                 onCurrentPoint={setReplayPoint}
               />

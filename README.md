@@ -2,6 +2,8 @@
 
 Expo + React Native mobile frontend for the Safe Driving backend.
 
+> **Documentation:** full project docs live in `../docs/` (architecture, mobile app, 3D visualization, API reference, and an AI-agent guide). See `../docs/README.md` for the index.
+
 ## What is included
 
 - Email/password auth
