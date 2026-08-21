@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Grid } from "@react-three/drei";
+import { ContactShadows, Grid, OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 
@@ -115,6 +115,7 @@ type Props = {
   height?: number;
   showHud?: boolean;
   paused?: boolean;
+  interactive?: boolean;
 };
 
 type SpringState = {
@@ -130,6 +131,9 @@ type SpringState = {
   flash: number;
   lastCritical: number;
   dashOffset: number;
+  filteredLong: number;
+  filteredLat: number;
+  filteredVertical: number;
 };
 
 // Scrolling road surface. Tries the user-provided road_hd.glb first (tiled
@@ -138,7 +142,7 @@ type SpringState = {
 const ROAD_TILE = 22;
 const ROAD_WIDTH = 8;
 
-function GlbRoad({ speedMps }: { speedMps?: number | null }) {
+function GlbRoad({ speedMps, paused }: { speedMps?: number | null; paused?: boolean }) {
   const [roadScene, setRoadScene] = useState<THREE.Group | null>(null);
   const [roadFailed, setRoadFailed] = useState(false);
   const roadScale = useRef<THREE.Vector3>(new THREE.Vector3(1, 1, 1));
@@ -174,7 +178,9 @@ function GlbRoad({ speedMps }: { speedMps?: number | null }) {
 
   useFrame((_, delta) => {
     const dt = Math.min(0.05, delta);
-    offset.current = (offset.current + (speedMps ?? 0) * dt) % ROAD_TILE;
+    if (!paused) {
+      offset.current = (offset.current + (speedMps ?? 0) * dt) % ROAD_TILE;
+    }
     copies.current.forEach((c, i) => {
       if (c) {
         c.position.z = -ROAD_TILE * 1.5 + offset.current + i * ROAD_TILE;
@@ -230,15 +236,17 @@ function seededRand(seed: number) {
 
 // Simple box cityscape along both sides of the road, scrolling with it so the
 // sense of forward motion is stronger. Heights/colors vary deterministically.
-const BUILDING_COLORS = ["#2E3440", "#373E4E", "#3D4556", "#2A3140", "#414A5E"];
+const BUILDING_COLORS = ["#526579", "#64798a", "#7d8990", "#465a6b", "#8b8175"];
 
-function Cityscape({ speedMps }: { speedMps?: number | null }) {
+function Cityscape({ speedMps, paused }: { speedMps?: number | null; paused?: boolean }) {
   const offset = useRef(0);
   const tiles = useRef<(THREE.Group | null)[]>([]);
 
   useFrame((_, delta) => {
     const dt = Math.min(0.05, delta);
-    offset.current = (offset.current + (speedMps ?? 0) * dt) % ROAD_TILE;
+    if (!paused) {
+      offset.current = (offset.current + (speedMps ?? 0) * dt) % ROAD_TILE;
+    }
     tiles.current.forEach((t, i) => {
       if (t) {
         t.position.z = -ROAD_TILE * 1.6 + offset.current + i * ROAD_TILE;
@@ -270,12 +278,16 @@ function Cityscape({ speedMps }: { speedMps?: number | null }) {
                 <group key={`${side}-${b}`} position={[x, h / 2, z]}>
                   <mesh castShadow receiveShadow>
                     <boxGeometry args={[w, h, 2.6]} />
-                    <meshStandardMaterial color={color} roughness={0.85} metalness={0.1} />
+                    <meshStandardMaterial color={color} roughness={0.72} metalness={0.04} />
                   </mesh>
-                  {/* lit windows on the road-facing side */}
-                  {Array.from({ length: Math.max(2, Math.floor(h * 1.6)) }).map((_, wi) => (
-                    <mesh key={wi} position={[0, -h / 2 + 0.55 + wi * 0.9, 1.31]}>
-                      <planeGeometry args={[w * 0.55, 0.35]} />
+                  <mesh position={[0, h / 2 + 0.08, 0]} castShadow>
+                    <boxGeometry args={[w * 1.05, 0.16, 2.72]} />
+                    <meshStandardMaterial color="#394b5a" roughness={0.82} />
+                  </mesh>
+                  {/* Repeated facade windows give the skyline depth at chase-camera distance. */}
+                  {Array.from({ length: Math.max(2, Math.floor(h * 1.5)) }).map((_, wi) => (
+                    <mesh key={wi} position={[side < 0 ? w * 0.18 : -w * 0.18, -h / 2 + 0.55 + wi * 0.9, side < 0 ? 1.31 : -1.31]}>
+                      <planeGeometry args={[w * 0.22, 0.34]} />
                       <meshStandardMaterial
                         color="#FFF3C4"
                         emissive="#FFD27D"
@@ -496,6 +508,9 @@ function CarModel({
     flash: 0,
     lastCritical: criticalStamp ?? 0,
     dashOffset: 0,
+    filteredLong: 0,
+    filteredLat: 0,
+    filteredVertical: 0,
   });
 
   // Dev-only introspection so automated browser checks can assert on the real
@@ -540,47 +555,51 @@ function CarModel({
     const dt = Math.min(0.05, delta);
     const s = sim.current;
     const speed = speedMps ?? 0;
-    const longAccel = longitudinalAccel ?? 0;
-    const latAccel = lateralAccel ?? 0;
-    if (!paused) {
-      const pitchTarget = clamp(-longAccel * def.pitchGain, -def.maxPitch, def.maxPitch);
-      const rollTarget = clamp(latAccel * def.rollGain, -def.maxRoll, def.maxRoll);
-      const bounceTarget = clamp((verticalAccel ?? 0) * def.bounceGain, -def.maxBounce, def.maxBounce);
-      s.pitch = spring(s.pitch, pitchTarget, def.rate, dt);
-      s.roll = spring(s.roll, rollTarget, def.rate * 0.85, dt);
-      s.bounce = spring(s.bounce, bounceTarget, def.rate * 1.6, dt);
+    const rawLong = clamp(longitudinalAccel ?? 0, -10, 10);
+    const rawLat = clamp(lateralAccel ?? 0, -8, 8);
+    const rawVertical = clamp(verticalAccel ?? 0, -6, 6);
+    s.filteredLong = spring(s.filteredLong, rawLong, 5.5, dt);
+    s.filteredLat = spring(s.filteredLat, rawLat, 5.5, dt);
+    s.filteredVertical = spring(s.filteredVertical, rawVertical, 4.5, dt);
+    const longAccel = s.filteredLong;
+    const latAccel = s.filteredLat;
+    const pitchTarget = clamp(-longAccel * def.pitchGain, -def.maxPitch, def.maxPitch);
+    const rollTarget = clamp(latAccel * def.rollGain, -def.maxRoll, def.maxRoll);
+    const bounceTarget = clamp(s.filteredVertical * def.bounceGain, -def.maxBounce, def.maxBounce);
+    s.pitch = spring(s.pitch, pitchTarget, def.rate, dt);
+    s.roll = spring(s.roll, rollTarget, def.rate * 0.85, dt);
+    s.bounce = spring(s.bounce, bounceTarget, def.rate * 1.6, dt);
 
       // Lane position: lateral acceleration pushes the car sideways in its
       // lane; when the corner ends it settles back to the centre. The yaw
       // and front-wheel steer follow the lane velocity so the nose points
       // where the car is actually going.
-      const laneTarget = clamp(latAccel * def.laneGain, -def.maxLane, def.maxLane);
-      const prevLane = s.lane;
-      s.lane = spring(s.lane, laneTarget, def.laneRate, dt);
-      s.laneVel = (s.lane - prevLane) / Math.max(dt, 1e-4);
-      const yawTarget = clamp(latAccel * def.yawGain + s.laneVel * 0.1, -def.maxYaw, def.maxYaw);
-      s.yaw = spring(s.yaw, yawTarget, def.rate * 0.9, dt);
-      const steerTarget = clamp(s.yaw * def.steerGain, -def.maxSteer, def.maxSteer);
-      s.steer = spring(s.steer, steerTarget, def.rate * 1.6, dt);
+    const laneTarget = clamp(latAccel * def.laneGain, -def.maxLane, def.maxLane);
+    const prevLane = s.lane;
+    s.lane = spring(s.lane, laneTarget, def.laneRate, dt);
+    s.laneVel = (s.lane - prevLane) / Math.max(dt, 1e-4);
+    const yawTarget = clamp(latAccel * def.yawGain + s.laneVel * 0.1, -def.maxYaw, def.maxYaw);
+    s.yaw = spring(s.yaw, yawTarget, def.rate * 0.9, dt);
+    const steerTarget = clamp(s.yaw * def.steerGain, -def.maxSteer, def.maxSteer);
+    s.steer = spring(s.steer, steerTarget, def.rate * 1.6, dt);
 
       // Brake lights: hysteresis so a single noisy sample doesn't flicker
       // them; glow ramps in fast and decays slowly.
-      if (longAccel < -1.4) {
-        s.braking = true;
-      } else if (longAccel > -0.6) {
-        s.braking = false;
-      }
-      const glowTarget = s.braking ? (longAccel < -5 ? 1.5 : 1) : 0;
-      s.brakeGlow = spring(s.brakeGlow, glowTarget, s.braking ? 10 : 3.5, dt);
-
-      s.dashOffset = (s.dashOffset + speed * dt) % 2.4;
-
-      if ((criticalStamp ?? 0) !== s.lastCritical) {
-        s.lastCritical = criticalStamp ?? 0;
-        s.flash = 1;
-      }
-      s.flash = Math.max(0, s.flash - dt * 1.6);
+    if (longAccel < -1.4) {
+      s.braking = true;
+    } else if (longAccel > -0.6) {
+      s.braking = false;
     }
+    const glowTarget = s.braking ? (longAccel < -5 ? 1.5 : 1) : 0;
+    s.brakeGlow = spring(s.brakeGlow, glowTarget, s.braking ? 10 : 3.5, dt);
+
+    s.dashOffset = (s.dashOffset + speed * dt) % 2.4;
+
+    if ((criticalStamp ?? 0) !== s.lastCritical) {
+      s.lastCritical = criticalStamp ?? 0;
+      s.flash = 1;
+    }
+    s.flash = Math.max(0, s.flash - dt * 1.6);
 
     if (model.current && layout) {
       const scale = layout.baseScale * def.scale;
@@ -685,7 +704,7 @@ function CarModel({
         <>
           {/* Road — user's road_hd.glb (tiled + scrolling) with procedural
               fallback until it loads. */}
-          <GlbRoad speedMps={speedMps} />
+          <GlbRoad speedMps={speedMps} paused={paused} />
 
           {/* Critical-event flash ring + red light */}
           <mesh ref={flashRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
@@ -724,19 +743,22 @@ function Scene(props: Props) {
   const colors = useThemeColors();
   return (
     <>
+      {props.interactive ? <OrbitControls enablePan enableZoom enableRotate target={[0, 0.7, 0]} /> : <CameraRig lateralAccel={props.lateralAccel} />}
       <CameraRig lateralAccel={props.lateralAccel} />
       {/* Brighter key/fill so the realistic GLBs read clearly */}
-      <ambientLight intensity={1.05} />
-      <hemisphereLight args={["#ffffff", "#9db4d0", 0.5]} />
-      <directionalLight position={[5, 8, 4]} intensity={2.1} castShadow />
-      <directionalLight position={[-5, 4, -3]} intensity={0.6} color="#BBD8FF" />
-      <spotLight position={[0, 6, 0]} angle={0.7} penumbra={1} intensity={0.9} color="#7DD3FC" />
+      <color attach="background" args={["#9fc4df"]} />
+      <fog attach="fog" args={["#9fc4df", 16, 48]} />
+      <ambientLight intensity={1.45} />
+      <hemisphereLight args={["#f7fbff", "#7188a2", 0.8]} />
+      <directionalLight position={[5, 10, 6]} intensity={3.2} castShadow />
+      <directionalLight position={[-6, 5, -4]} intensity={1.15} color="#d5e9ff" />
+      <spotLight position={[0, 8, 4]} angle={0.8} penumbra={1} intensity={1.2} color="#fff4d6" />
 
       <CarModel {...props} />
 
       {props.showHud ? (
         <>
-          <Cityscape speedMps={props.speedMps} />
+          <Cityscape speedMps={props.speedMps} paused={props.paused} />
           <ContactShadows position={[0, 0.001, 0]} opacity={0.5} scale={6.5} blur={2.4} far={2} resolution={256} color="#000000" />
           <Grid
             position={[0, 0, 0]}
@@ -761,11 +783,15 @@ export function Vehicle3DView(props: Props) {
   const width = props.width ?? 320;
   const height = props.height ?? Math.round(width * 0.62);
   return (
-    <View style={[styles.wrap, { width, height }]} pointerEvents="none">
+    <View style={[styles.wrap, { width, height }]} pointerEvents={props.interactive ? "auto" : "none"}>
       <Canvas
-        shadows
+        shadows="basic"
         dpr={[1, 2]}
         gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
+        onCreated={({ gl }) => {
+          gl.toneMapping = THREE.ACESFilmicToneMapping;
+          gl.toneMappingExposure = 1.35;
+        }}
         camera={{ fov: 36, position: [0, 2.6, 7.5], near: 0.1, far: 80 }}
         style={{ width, height }}
       >

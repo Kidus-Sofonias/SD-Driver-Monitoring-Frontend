@@ -24,6 +24,10 @@ import type {
   VehicleCategoryOption,
   VehicleProfile,
   VehicleProfileInput
+  , PartnerKeyCreateInput,
+  PartnerKeyCreateResponse,
+  PartnerKeySummary,
+  OrganizationSummary
 } from "../types/api";
 
 type RequestOptions = {
@@ -38,6 +42,7 @@ type RequestOptions = {
    * where probing every candidate would block the queue for minutes.
    */
   singleCandidate?: boolean;
+  extraHeaders?: Record<string, string>;
 };
 
 const REQUEST_TIMEOUT_MS = 30000;
@@ -119,11 +124,12 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, token, baseUrl = DEFAULT_API_BASE_URL, timeoutMs = REQUEST_TIMEOUT_MS, singleCandidate = false } = options;
+  const { method = "GET", body, token, baseUrl = DEFAULT_API_BASE_URL, timeoutMs = REQUEST_TIMEOUT_MS, singleCandidate = false, extraHeaders } = options;
   const candidateBaseUrls = singleCandidate ? [getCandidateBaseUrls(baseUrl)[0]] : getCandidateBaseUrls(baseUrl);
   const headers = {
     "Content-Type": "application/json",
-    ...(token ? { Authorization: `Bearer ${token}` } : {})
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(extraHeaders || {})
   };
   let response: Response | null = null;
   const networkErrors: string[] = [];
@@ -424,6 +430,52 @@ export async function deleteAdminDriver(baseUrl: string, token: string, driverId
     method: "DELETE",
     token,
     baseUrl
+  });
+}
+
+export async function createPartnerKey(
+  baseUrl: string,
+  token: string,
+  input: PartnerKeyCreateInput
+) {
+  return request<PartnerKeyCreateResponse>("/admin/partner-keys", {
+    method: "POST",
+    token,
+    baseUrl,
+    body: input
+  });
+}
+
+export async function listPartnerKeys(baseUrl: string, token: string) {
+  return request<PartnerKeySummary[]>("/admin/partner-keys", { token, baseUrl });
+}
+
+export async function listOrganizations(
+  baseUrl: string,
+  token: string,
+  options: { search?: string; active?: boolean; sort?: "name" | "drivers" | "trips" | "created"; limit?: number; offset?: number } = {}
+) {
+  const params = new URLSearchParams();
+  if (options.search?.trim()) params.set("search", options.search.trim());
+  if (options.active !== undefined) params.set("active", String(options.active));
+  params.set("sort", options.sort || "created");
+  params.set("limit", String(options.limit || 100));
+  params.set("offset", String(options.offset || 0));
+  return request<OrganizationSummary[]>(`/admin/organizations?${params.toString()}`, { token, baseUrl });
+}
+
+export async function revokePartnerKey(baseUrl: string, token: string, apiKeyId: string) {
+  return request<void>(`/admin/partner-keys/${apiKeyId}`, {
+    method: "DELETE",
+    token,
+    baseUrl
+  });
+}
+
+export async function getPartnerDrivers(baseUrl: string, apiKey: string, limit = 100, offset = 0) {
+  return request<AdminDriver[]>(`/partner/drivers?limit=${limit}&offset=${offset}`, {
+    baseUrl,
+    extraHeaders: { "X-API-Key": apiKey }
   });
 }
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { AnimatedScoreRing } from "../components/AnimatedScoreRing";
@@ -19,7 +19,7 @@ import { useThemeColors } from "../theme/useTheme";
 import { RoutePreview } from "./TripRoutePreview";
 import { groupEventsByType } from "../lib/format";
 import * as api from "../lib/api";
-import type { LiveAlertMessage, TripRoute, TripRoutePoint, TripSample, TripTelemetry } from "../types/api";
+import type { DrivingEvent, LiveAlertMessage, TripRoute, TripRoutePoint, TripSample, TripTelemetry } from "../types/api";
 
 type Props = {
   onBack: () => void;
@@ -67,12 +67,15 @@ export function TripDetailScreen({ onBack }: Props) {
   const [replaySamples, setReplaySamples] = useState<TripSample[]>([]);
   const [replayPoint, setReplayPoint] = useState<{ lat: number; lon: number } | null>(null);
   const [replayLoading, setReplayLoading] = useState(false);
+  const [livePollError, setLivePollError] = useState(false);
+  const [admin3dOpen, setAdmin3dOpen] = useState(false);
 
   useEffect(() => {
     setIsLive(detail?.status === "active");
     setLiveTelemetry(null);
     setLiveRoute(null);
     setReplaySamples([]);
+    setLivePollError(false);
   }, [tripId, detail?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Load the raw sensor timeline once per trip (replay source).
@@ -122,11 +125,15 @@ export function TripDetailScreen({ onBack }: Props) {
           return;
         }
         setLiveTelemetry(payload);
+        setLivePollError(false);
         if (payload.status !== "active") {
           setIsLive(false);
         }
       } catch {
-        // Keep the last good payload on transient failures.
+        // Keep the last good payload and expose that it may be stale.
+        if (active) {
+          setLivePollError(true);
+        }
       }
     }
     void poll();
@@ -167,6 +174,46 @@ export function TripDetailScreen({ onBack }: Props) {
   const displayRoute = liveRoute ?? selectedTripRoute;
   const routePoints = displayRoute ? cleanRoutePoints(displayRoute.points) : [];
   const liveAlerts: LiveAlertMessage[] = liveTelemetry?.recent_alerts ?? [];
+  const liveCurrentPoint =
+    liveTelemetry?.latest?.lat != null && liveTelemetry.latest.lon != null
+      ? { lat: liveTelemetry.latest.lat, lon: liveTelemetry.latest.lon }
+      : null;
+  const liveMapPoints = useMemo<TripRoutePoint[]>(() => {
+    const latest = liveTelemetry?.latest;
+    if (!liveCurrentPoint) {
+      return routePoints;
+    }
+    const latestPoint: TripRoutePoint = {
+      ts: latest?.ts ?? new Date().toISOString(),
+      ...liveCurrentPoint,
+      speed_mps: latest?.speed_mps ?? null,
+      accuracy_m: latest?.accuracy_m ?? null,
+    };
+    const last = routePoints[routePoints.length - 1];
+    if (!last || last.lat !== latestPoint.lat || last.lon !== latestPoint.lon) {
+      return [...routePoints, latestPoint];
+    }
+    return routePoints.length ? routePoints : [latestPoint];
+  }, [liveCurrentPoint, liveTelemetry?.latest?.speed_mps, liveTelemetry?.latest?.ts, routePoints]);
+  const liveMapEvents = useMemo<DrivingEvent[]>(
+    () =>
+      liveAlerts
+        .filter((alert) => alert.type === "event_alert" || alert.type === "accident_alert")
+        .map((alert, index) => {
+          const event = alert.event;
+          return {
+            id: -(index + 1),
+            trip_id: tripId ?? "",
+            event_type: event?.event_type ?? "potential_accident",
+            value: event?.value ?? alert.max_accel_mps2 ?? 0,
+            occurred_at: event?.occurred_at ?? alert.occurred_at ?? alert.sent_at ?? null,
+            lat: event?.lat ?? alert.lat ?? null,
+            lon: event?.lon ?? alert.lon ?? null,
+            created_at: alert.sent_at ?? new Date().toISOString(),
+          };
+        }),
+    [liveAlerts, tripId]
+  );
 
   if (!detail) {
     if (busy) {
@@ -206,24 +253,59 @@ export function TripDetailScreen({ onBack }: Props) {
               <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("trip_in_progress")}</Text>
             </View>
             <View style={styles.liveBadges}>
-              <StatusPill label={t("live")} tone="good" />
+              <StatusPill label={livePollError ? t("connection_stale") : t("live")} tone={livePollError ? "warn" : "good"} />
               <StatusPill
                 label={`${liveScore !== undefined ? liveScore : "--"} · ${translateDynamic(liveRisk ?? "unknown")}`}
                 tone={liveRisk === "low" ? "good" : liveRisk === "medium" ? "warn" : "bad"}
               />
             </View>
           </View>
-          {/* Live 3D vehicle (admin watching a fleet trip). */}
-          <View style={styles.liveVehicleStage}>
-            <Vehicle3DView
-              category={liveTelemetry.vehicle_category ?? null}
-              speedMps={liveTelemetry.latest?.speed_mps}
-              longitudinalAccel={liveTelemetry.latest?.longitudinal_accel_mps2}
-              lateralAccel={liveTelemetry.latest?.lateral_accel_mps2}
-              verticalAccel={liveTelemetry.latest?.vertical_accel_mps2}
-              width={280}
-              showHud
-            />
+          <View style={[styles.liveMapRow, isWide && isAdmin ? styles.liveMapRowWide : null]}>
+            {/* Live 3D vehicle (admin watching a fleet trip). */}
+            <View style={styles.liveVehicleStage}>
+              <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("trip_replay")}</Text>
+              <Vehicle3DView
+                category={liveTelemetry.vehicle_category ?? null}
+                speedMps={liveTelemetry.latest?.speed_mps}
+                longitudinalAccel={liveTelemetry.latest?.longitudinal_accel_mps2}
+                lateralAccel={liveTelemetry.latest?.lateral_accel_mps2}
+                verticalAccel={liveTelemetry.latest?.vertical_accel_mps2}
+                width={isWide ? 420 : 320}
+                showHud
+              />
+              {isAdmin ? (
+                <Pressable
+                  onPress={() => setAdmin3dOpen(true)}
+                  style={[styles.view3dButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+                  accessibilityRole="button"
+                  accessibilityLabel="Open interactive 3D viewer"
+                >
+                  <Text style={[styles.view3dButtonText, { color: colors.heading }]}>Open interactive 3D</Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={styles.liveMapPanel}>
+              <View style={styles.liveMapHeader}>
+                <View>
+                  <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("map_and_route")}</Text>
+                  <Text style={[styles.liveMapTitle, { color: colors.heading }]}>Vehicle location</Text>
+                </View>
+                <StatusPill label={liveCurrentPoint ? "GPS live" : "Waiting for GPS"} tone={liveCurrentPoint ? "good" : "warn"} />
+              </View>
+              {liveMapPoints.length ? (
+                <RoutePreview
+                  points={liveMapPoints}
+                  events={liveMapEvents}
+                  height={isWide ? 300 : 240}
+                  showLegend
+                  currentPoint={liveCurrentPoint}
+                />
+              ) : (
+                <View style={[styles.liveMapEmpty, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+                  <Text style={[styles.meta, { color: colors.muted }]}>Waiting for the first GPS fix. The 3D view remains available.</Text>
+                </View>
+              )}
+            </View>
           </View>
           <View style={[styles.metricsRow, !isWide ? styles.metricsStack : null]}>
             <MetricTile label={t("current_speed")} value={speedKmh} />
@@ -256,6 +338,35 @@ export function TripDetailScreen({ onBack }: Props) {
         </Card>
       ) : null}
 
+      {isAdmin && isLive && liveTelemetry ? (
+        <Modal visible={admin3dOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setAdmin3dOpen(false)}>
+          <View style={[styles.admin3dShell, { backgroundColor: colors.canvas }]}>
+            <View style={[styles.admin3dHeader, { backgroundColor: colors.panel, borderColor: colors.line }]}>
+              <View>
+                <Text style={[styles.eyebrow, { color: colors.muted }]}>ADMIN VIEW</Text>
+                <Text style={[styles.sectionTitle, { color: colors.heading }]}>Interactive vehicle inspection</Text>
+              </View>
+              <Pressable onPress={() => setAdmin3dOpen(false)} style={[styles.closeButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+                <Text style={[styles.closeButtonText, { color: colors.heading }]}>Close</Text>
+              </Pressable>
+            </View>
+            <View style={styles.admin3dStage}>
+              <Vehicle3DView
+                category={liveTelemetry.vehicle_category ?? null}
+                speedMps={liveTelemetry.latest?.speed_mps}
+                longitudinalAccel={liveTelemetry.latest?.longitudinal_accel_mps2}
+                lateralAccel={liveTelemetry.latest?.lateral_accel_mps2}
+                verticalAccel={liveTelemetry.latest?.vertical_accel_mps2}
+                width={Math.min(width - 32, 1100)}
+                height={Math.min(Math.round((width - 32) * 0.62), 720)}
+                showHud
+                interactive
+              />
+            </View>
+          </View>
+        </Modal>
+      ) : null}
+
       {/* Phase 7: synchronized replay for completed trips with a sensor timeline. */}
       {!isLive && replaySamples.length > 1 ? (
         <Card>
@@ -273,6 +384,7 @@ export function TripDetailScreen({ onBack }: Props) {
                 events={detail.events}
                 category={resolveTripCategory(detail, vehicleProfile)}
                 vehicleWidth={isWide ? Math.min(440, Math.max(320, width * 0.36)) : Math.min(320, Math.max(240, width - 80))}
+                interactive={isAdmin}
                 onCurrentPoint={setReplayPoint}
               />
             </View>
@@ -379,7 +491,7 @@ export function TripDetailScreen({ onBack }: Props) {
         ) : null}
       </Card>
 
-      {displayRoute?.points.length ? (
+      {displayRoute?.points.length && !isLive ? (
         <Card>
           <Text style={[styles.eyebrow, { color: colors.muted }]}>{displayRoute === liveRoute ? t("live_route") : "Historical route"}</Text>
           <View style={styles.routeSection}>
@@ -723,6 +835,70 @@ const styles = StyleSheet.create({
   liveVehicleStage: {
     alignItems: "center",
     marginVertical: spacing.sm,
+    flex: 1,
+    minWidth: 300,
+    gap: spacing.sm,
+  },
+  view3dButton: {
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  view3dButtonText: {
+    fontSize: type.caption,
+    fontWeight: "800",
+    fontFamily: fontFamily.heading,
+  },
+  admin3dShell: {
+    flex: 1,
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  admin3dHeader: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+  },
+  admin3dStage: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 420,
+  },
+  liveMapRow: {
+    gap: spacing.lg,
+  },
+  liveMapRowWide: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+  },
+  liveMapPanel: {
+    flex: 1,
+    minWidth: 300,
+    gap: spacing.sm,
+  },
+  liveMapHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  liveMapTitle: {
+    fontSize: type.body,
+    fontWeight: "800",
+    fontFamily: fontFamily.heading,
+  },
+  liveMapEmpty: {
+    minHeight: 180,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    justifyContent: "center",
   },
   replayWideRow: {
     flexDirection: "row",

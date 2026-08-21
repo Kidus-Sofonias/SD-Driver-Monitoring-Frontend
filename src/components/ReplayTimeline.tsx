@@ -26,6 +26,7 @@ type Props = {
   category?: string | null;
   vehicleWidth?: number;
   showVehicle?: boolean;
+  interactive?: boolean;
   /** Fires with the replayed sample's GPS position whenever the scrub moves. */
   onCurrentPoint?: (point: { lat: number; lon: number } | null) => void;
 };
@@ -67,6 +68,7 @@ export function ReplayTimeline({
   category,
   vehicleWidth = 380,
   showVehicle = true,
+  interactive = false,
   onCurrentPoint,
 }: Props) {
   const colors = useThemeColors();
@@ -78,9 +80,13 @@ export function ReplayTimeline({
   const indexRef = useRef(0);
   const playingRef = useRef(false);
   const criticalStampRef = useRef(0);
+  const playbackTimeRef = useRef(0);
 
   useEffect(() => {
     indexRef.current = index;
+    if (samples[index]) {
+      playbackTimeRef.current = new Date(samples[index].ts).getTime();
+    }
   }, [index]);
   useEffect(() => {
     playingRef.current = playing;
@@ -100,23 +106,25 @@ export function ReplayTimeline({
     const loop = (now: number) => {
       const elapsed = last ? now - last : MIN_MS_BETWEEN_FRAMES;
       last = now;
-      if (playingRef.current && elapsed >= MIN_MS_BETWEEN_FRAMES) {
-        const prevTs = new Date(samples[indexRef.current].ts).getTime();
-        const nextIdx = indexRef.current + 1;
-        const next = samples[nextIdx];
-        if (!next) {
-          setPlaying(false);
-          return;
+      if (playingRef.current && elapsed >= MIN_MS_BETWEEN_FRAMES && samples.length > 1) {
+        const end = new Date(samples[samples.length - 1].ts).getTime();
+        const currentTime = playbackTimeRef.current || new Date(samples[indexRef.current].ts).getTime();
+        const nextTime = Math.min(end, currentTime + elapsed * PLAYBACK_SPEED);
+        playbackTimeRef.current = nextTime;
+
+        let low = 0;
+        let high = samples.length - 1;
+        while (low < high) {
+          const middle = Math.ceil((low + high) / 2);
+          if (new Date(samples[middle].ts).getTime() <= nextTime) {
+            low = middle;
+          } else {
+            high = middle - 1;
+          }
         }
-        // Advance by real-time delta so replay speed is constant regardless
-        // of the sample rate of the source data.
-        const nextTs = new Date(next.ts).getTime();
-        const sampleDt = Math.max(0.1, (nextTs - prevTs) / 1000);
-        const step = Math.max(1, Math.round((elapsed / 1000) * PLAYBACK_SPEED / sampleDt));
-        const target = Math.min(samples.length - 1, indexRef.current + step);
-        indexRef.current = target;
-        setIndex(target);
-        if (target >= samples.length - 1) {
+        indexRef.current = low;
+        setIndex(low);
+        if (nextTime >= end) {
           setPlaying(false);
         }
       }
@@ -177,13 +185,22 @@ export function ReplayTimeline({
 
   const currentEvent = markers.find((m) => m.nearest === index)?.event;
 
+  function seekToIndex(target: number) {
+    if (!samples.length) {
+      return;
+    }
+    const next = Math.max(0, Math.min(samples.length - 1, target));
+    indexRef.current = next;
+    playbackTimeRef.current = new Date(samples[next].ts).getTime();
+    setIndex(next);
+  }
+
   function seekToFraction(fraction: number) {
     if (!samples.length) {
       return;
     }
     const target = Math.max(0, Math.min(samples.length - 1, Math.round(fraction * (samples.length - 1))));
-    indexRef.current = target;
-    setIndex(target);
+    seekToIndex(target);
   }
 
   function seekBySeconds(seconds: number) {
@@ -201,14 +218,15 @@ export function ReplayTimeline({
         nearest = i;
       }
     });
-    indexRef.current = nearest;
-    setIndex(nearest);
+    seekToIndex(nearest);
   }
 
   function togglePlay() {
+    if (!samples.length) {
+      return;
+    }
     if (!playingRef.current && indexRef.current >= samples.length - 1) {
-      indexRef.current = 0;
-      setIndex(0);
+      seekToIndex(0);
     }
     setPlaying((p) => !p);
   }
@@ -251,21 +269,18 @@ export function ReplayTimeline({
           break;
         case "Home":
           e.preventDefault();
-          indexRef.current = 0;
-          setIndex(0);
+          seekToIndex(0);
           break;
         case "End":
           e.preventDefault();
-          indexRef.current = samples.length - 1;
-          setIndex(samples.length - 1);
+          seekToIndex(samples.length - 1);
           break;
         default: {
           const n = Number(e.key);
           if (!Number.isNaN(n) && n >= 0 && n <= 9 && samples.length > 1) {
             e.preventDefault();
             const target = Math.round((n / 9) * (samples.length - 1));
-            indexRef.current = target;
-            setIndex(target);
+            seekToIndex(target);
           }
         }
       }
@@ -299,6 +314,7 @@ export function ReplayTimeline({
             width={vehicleWidth}
             showHud
             paused={!playing}
+            interactive={interactive}
           />
           <View style={styles.readout}>
             <Text style={[styles.readoutValue, { color: colors.heading }]}>{speedKmh ?? "--"}</Text>

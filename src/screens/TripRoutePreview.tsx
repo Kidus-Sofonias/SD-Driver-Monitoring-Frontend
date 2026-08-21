@@ -12,6 +12,7 @@ type LeafletBundle = {
   Polyline: any;
   TileLayer: any;
   Tooltip: any;
+  useMap: any;
   L: any;
 };
 
@@ -99,6 +100,7 @@ export function RoutePreview({
           Polyline: reactLeafletModule.Polyline,
           TileLayer: reactLeafletModule.TileLayer,
           Tooltip: reactLeafletModule.Tooltip,
+          useMap: reactLeafletModule.useMap,
           L,
         });
         setLeafletError(null);
@@ -125,7 +127,7 @@ export function RoutePreview({
     }
   }
 
-  if (leafletBundle) {
+  if (leafletBundle && cleanedPoints.length >= 2) {
     return (        <LeafletRouteMap
           bundle={leafletBundle}
           points={cleanedPoints}
@@ -263,6 +265,7 @@ function LeafletRouteMap({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
+          {currentPoint ? <MapFollower useMap={bundle.useMap} currentPoint={currentPoint} /> : null}
           <bundle.Polyline positions={displayCoordinates} pathOptions={{ color: "#1677FF", weight: 4 }} />
           {startPoint ? (
             <bundle.Marker position={[startPoint.lat, startPoint.lon]} icon={startIcon}>
@@ -310,6 +313,16 @@ function LeafletRouteMap({
       ) : null}
     </View>
   );
+}
+
+function MapFollower({ useMap, currentPoint }: { useMap: any; currentPoint: { lat: number; lon: number } }) {
+  const map = useMap();
+
+  useEffect(() => {
+    map.panTo([currentPoint.lat, currentPoint.lon], { animate: true, duration: 0.45 });
+  }, [currentPoint.lat, currentPoint.lon, map]);
+
+  return null;
 }
 
 function ensureLeafletCss() {
@@ -437,9 +450,17 @@ function projectRoute(points: TripRoutePoint[], width: number, height: number, p
 
 function projectEventMarkers(eventMarkers: EventMarker[], points: TripRoutePoint[], mappedPoints: Array<{ x: number; y: number }>) {
   return eventMarkers.map(({ event, point }) => {
-    const index = points.findIndex(
+    let index = points.findIndex(
       (candidate) => candidate.ts === point.ts && candidate.lat === point.lat && candidate.lon === point.lon
     );
+    if (index < 0 && points.length) {
+      index = points.reduce((closestIndex, candidate, candidateIndex) => {
+        const closest = points[closestIndex];
+        const candidateDistance = (candidate.lat - point.lat) ** 2 + (candidate.lon - point.lon) ** 2;
+        const closestDistance = (closest.lat - point.lat) ** 2 + (closest.lon - point.lon) ** 2;
+        return candidateDistance < closestDistance ? candidateIndex : closestIndex;
+      }, 0);
+    }
     const mappedPoint = mappedPoints[Math.max(index, 0)] ?? mappedPoints[0] ?? { x: 0, y: 0 };
     return { event, ...mappedPoint };
   });

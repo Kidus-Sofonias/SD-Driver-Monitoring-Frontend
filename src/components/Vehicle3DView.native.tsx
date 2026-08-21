@@ -18,6 +18,7 @@ export function Vehicle3DView(props: {
   width?: number;
   showHud?: boolean;
   paused?: boolean;
+  interactive?: boolean;
 }) {
   return <VehicleVisualization {...props} />;
 }
