@@ -5,6 +5,7 @@ import { AuthScreen } from "./AuthScreen";
 import { AdminDashboardScreen } from "./AdminDashboardScreen";
 import { AdminDriverDetailScreen } from "./AdminDriverDetailScreen";
 import { AdminDriversScreen } from "./AdminDriversScreen";
+import { AdminPartnersScreen } from "./AdminPartnersScreen";
 import { DashboardScreen } from "./DashboardScreen";
 import { DriveScreen } from "./DriveScreen";
 import { ResultsScreen } from "./ResultsScreen";
@@ -22,7 +23,7 @@ import { useApp } from "../state/AppContext";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
 
-type TabKey = "dashboard" | "drive" | "results" | "trips" | "tripDetail" | "review" | "settings" | "drivers" | "driverDetail";
+type TabKey = "dashboard" | "drive" | "results" | "trips" | "tripDetail" | "review" | "settings" | "drivers" | "driverDetail" | "partners";
 
 export function SafeDrivingApp() {
   const colors = useThemeColors();
@@ -48,7 +49,7 @@ export function SafeDrivingApp() {
   } = useApp();
   const isAdmin = Boolean(session?.user.is_admin);
   const [tab, setTab] = useState<TabKey>("dashboard");
-  const [adminReturnTab, setAdminReturnTab] = useState<"review" | "drivers" | "dashboard" | "driverDetail" | "trips">("review");
+  const [adminReturnTab, setAdminReturnTab] = useState<"review" | "drivers" | "dashboard" | "driverDetail" | "trips" | "partners">("review");
   const [menuOpen, setMenuOpen] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [pageErrorSource, setPageErrorSource] = useState<string | null>(null);
@@ -63,6 +64,7 @@ export function SafeDrivingApp() {
         { key: "dashboard", label: t("home") },
         { key: "trips", label: t("trip_history") },
         { key: "drivers", label: t("drivers") },
+          { key: "partners", label: "Partners" },
         { key: "review", label: t("review_dashboard") },
         { key: "settings", label: t("settings") }
       ]
@@ -75,7 +77,7 @@ export function SafeDrivingApp() {
       ];
 
   useEffect(() => {
-    if (isAdmin && tab !== "dashboard" && tab !== "review" && tab !== "settings" && tab !== "tripDetail" && tab !== "drivers" && tab !== "driverDetail" && tab !== "trips") {
+    if (isAdmin && tab !== "dashboard" && tab !== "review" && tab !== "settings" && tab !== "tripDetail" && tab !== "drivers" && tab !== "driverDetail" && tab !== "trips" && tab !== "partners") {
       setTab("dashboard");
     }
   }, [isAdmin, tab]);
@@ -222,6 +224,9 @@ export function SafeDrivingApp() {
     if (tab === "driverDetail") {
       return t("driver_record");
     }
+    if (tab === "partners") {
+      return "Partner access";
+    }
     return tabs.find((item) => item.key === tab)?.label || t("safe_driving");
   }, [tab, tabs, t]);
 
@@ -242,6 +247,8 @@ export function SafeDrivingApp() {
     content = <AdminDriversScreen onOpenDriver={handleOpenAdminDriver} />;
   } else if (tab === "driverDetail") {
     content = <AdminDriverDetailScreen onBack={() => setTab("drivers")} onOpenTrip={handleOpenTripDetail} />;
+  } else if (tab === "partners") {
+    content = <AdminPartnersScreen />;
   } else if (tab === "settings") {
     content = <SettingsScreen />;
   } else if (tab === "dashboard" && isAdmin) {

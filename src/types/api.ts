@@ -20,6 +20,41 @@ export type AdminDriver = {
   latest_trip_at?: string | null;
 };
 
+export type PartnerKeyCreateInput = {
+  organization_name: string;
+  organization_slug: string;
+  key_name: string;
+};
+
+export type PartnerKeyCreateResponse = {
+  organization_id: string;
+  api_key_id: string;
+  api_key: string;
+  warning: string;
+};
+
+export type PartnerKeySummary = {
+  id: string;
+  organization_id: string;
+  name: string;
+  key_prefix: string;
+  active: boolean;
+  created_at: string;
+  last_used_at?: string | null;
+};
+
+export type OrganizationSummary = {
+  id: string;
+  name: string;
+  slug: string;
+  active: boolean;
+  created_at: string;
+  driver_count: number;
+  trip_count: number;
+  active_key_count: number;
+  latest_trip_at?: string | null;
+};
+
 export type DriverTrendPoint = {
   period_start: string;
   period_end: string;
