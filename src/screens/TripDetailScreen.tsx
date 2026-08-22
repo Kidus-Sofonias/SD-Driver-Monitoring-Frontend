@@ -5,17 +5,17 @@ import { AnimatedScoreRing } from "../components/AnimatedScoreRing";
 import { Card } from "../components/Card";
 import { MetricTile } from "../components/MetricTile";
 import { PrimaryButton } from "../components/PrimaryButton";
+import { ReplayTimeline } from "../components/ReplayTimeline";
 import { SkeletonCard } from "../components/SkeletonShimmer";
 import { StatusPill } from "../components/StatusPill";
 import { TextField } from "../components/TextField";
 import { useI18n } from "../i18n";
-import { formatConfidence, formatDateTime, formatPercent, titleCase } from "../lib/format";
+import { formatConfidence, formatDateTime, formatPercent, groupEventsByType, titleCase } from "../lib/format";
 import { cleanRoutePoints, haversineKm } from "../lib/route";
 import { useApp } from "../state/AppContext";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
 import { RoutePreview } from "./TripRoutePreview";
-import { groupEventsByType } from "../lib/format";
 import type { TripRoutePoint } from "../types/api";
 
 type Props = {
@@ -26,7 +26,7 @@ export function TripDetailScreen({ onBack }: Props) {
   const colors = useThemeColors();
   const { t, translateDynamic } = useI18n();
   const { width } = useWindowDimensions();
-  const { busy, selectedReview, selectedTripDetail, selectedTripRoute, submitReview } = useApp();
+  const { busy, selectedReview, selectedTripDetail, selectedTripRoute, selectedTripSamples, submitReview } = useApp();
   const [mapOpen, setMapOpen] = useState(false);
   const [eventsExpanded, setEventsExpanded] = useState(true);
   const [reviewNotes, setReviewNotes] = useState("");
@@ -34,6 +34,7 @@ export function TripDetailScreen({ onBack }: Props) {
   const isWide = width >= 980;
   const detail = selectedReview ?? selectedTripDetail;
   const cleanedRoutePoints = selectedTripRoute ? cleanRoutePoints(selectedTripRoute.points) : [];
+  const vehicleCategory = detail && "breakdown" in detail ? (detail.breakdown as Record<string, string | undefined>).vehicle_category : undefined;
 
   if (!detail) {
     if (busy) {
@@ -139,6 +140,24 @@ export function TripDetailScreen({ onBack }: Props) {
           <Text style={[styles.meta, { color: colors.muted }]}>{t("no_events_for_trip")}</Text>
         ) : null}
       </Card>
+
+      {selectedTripSamples.length ? (
+        <Card>
+          <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("3d_replay")}</Text>
+          <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("trip_replay_title")}</Text>
+          <Text style={[styles.meta, { color: colors.muted }]}>
+            {selectedTripSamples.length} sensor samples · Scrub timeline or press Play
+          </Text>
+          <ReplayTimeline
+            samples={selectedTripSamples}
+            events={detail.events}
+            category={vehicleCategory}
+            vehicleWidth={Math.min(width - 48, 480)}
+            showVehicle
+            interactive
+          />
+        </Card>
+      ) : null}
 
       {selectedTripRoute?.points.length ? (
         <Card>

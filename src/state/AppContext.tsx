@@ -17,7 +17,7 @@ import {
   saveThemeMode
 } from "../lib/storage";
 import { createPhoneSensorCollector, generateMockSensorBurst, type SensorCaptureMode } from "../services/sensorCapture";
-import type { AdminDriver, DriverInsights, FinalizeTrip, ReviewDashboardItem, ReviewTrip, Session, Trip, TripDetail, TripRoute } from "../types/api";
+import type { AdminDriver, DriverInsights, FinalizeTrip, ReviewDashboardItem, ReviewTrip, Session, Trip, TripDetail, TripRoute, TripSample } from "../types/api";
 
 type AppState = {
   booting: boolean;
@@ -33,6 +33,7 @@ type AppState = {
   selectedReview: ReviewTrip | null;
   selectedTripDetail: TripDetail | null;
   selectedTripRoute: TripRoute | null;
+  selectedTripSamples: TripSample[];
   allTrips: Trip[];
   adminDrivers: AdminDriver[];
   selectedAdminDriver: AdminDriver | null;
@@ -199,6 +200,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     selectedReview: null,
     selectedTripDetail: null,
     selectedTripRoute: null,
+    selectedTripSamples: [],
     allTrips: [],
     adminDrivers: [],
     selectedAdminDriver: null,
@@ -527,6 +529,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       selectedReview: null,
       selectedTripDetail: null,
       selectedTripRoute: null,
+      selectedTripSamples: [],
       adminDrivers: [],
       selectedAdminDriver: null,
       selectedAdminDriverTrips: [],
@@ -590,6 +593,7 @@ export function AppProvider({ children }: PropsWithChildren) {
           selectedReview: null,
           selectedTripDetail: null,
           selectedTripRoute: null,
+          selectedTripSamples: [],
           dismissedPendingTripIds: current.dismissedPendingTripIds.filter((id) => id !== trip.id),
           captureMode: collectorSnapshot.mode,
           bufferedSampleCount: collectorSnapshot.bufferedCount,
@@ -824,13 +828,14 @@ export function AppProvider({ children }: PropsWithChildren) {
         ...current,
         selectedReview: review,
         selectedTripDetail: null,
-        selectedTripRoute: tripRoute
+        selectedTripRoute: tripRoute,
+        selectedTripSamples: [],
       }));
     });
   }
 
   function clearSelectedReview() {
-    setState((current) => ({ ...current, selectedReview: null, selectedTripRoute: null }));
+    setState((current) => ({ ...current, selectedReview: null, selectedTripRoute: null, selectedTripSamples: [] }));
   }
 
   async function loadTripDetail(tripId: string) {
@@ -847,17 +852,29 @@ export function AppProvider({ children }: PropsWithChildren) {
         ? api.getAdminTripRoute(state.apiBaseUrl, token, tripId)
         : api.getTripRoute(state.apiBaseUrl, token, tripId)
       ).catch(() => null);
+      // Fetch raw sensor samples for 3D replay (use a generous limit)
+      const rawSamples = await api.listTripSamples(state.apiBaseUrl, token, tripId, 2000).catch(() => []);
+      const samples: TripSample[] = rawSamples.map((s) => ({
+        ts: s.timestamp,
+        speed_mps: s.speed,
+        lat: s.lat,
+        lon: s.lon,
+        gz: s.gz,
+        az: s.az,
+        gx: s.gx,
+      }));
       setState((current) => ({
         ...current,
         selectedTripDetail: tripDetail,
         selectedReview: null,
-        selectedTripRoute: tripRoute
+        selectedTripRoute: tripRoute,
+        selectedTripSamples: samples,
       }));
     });
   }
 
   function clearSelectedTripDetail() {
-    setState((current) => ({ ...current, selectedTripDetail: null, selectedTripRoute: null }));
+    setState((current) => ({ ...current, selectedTripDetail: null, selectedTripRoute: null, selectedTripSamples: [] }));
   }
 
   async function loadAdminDriver(driver: AdminDriver) {
@@ -884,7 +901,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       selectedAdminDriver: null,
       selectedAdminDriverTrips: [],
       selectedAdminDriverInsights: null,
-      selectedTripRoute: null
+      selectedTripRoute: null,
+      selectedTripSamples: [],
     }));
   }
 

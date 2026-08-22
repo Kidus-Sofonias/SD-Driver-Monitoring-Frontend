@@ -251,6 +251,16 @@ export type SensorSample = {
   gz: number;
 };
 
+export type TripSample = {
+  ts: string;
+  speed_mps?: number | null;
+  lat?: number | null;
+  lon?: number | null;
+  gz?: number | null;
+  az?: number | null;
+  gx?: number | null;
+};
+
 export type TripSampleCount = {
   trip_id: string;
   count: number;

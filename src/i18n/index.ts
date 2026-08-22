@@ -172,7 +172,9 @@ type TranslationKey =
   | "sync_sensor_batch"
   | "uploading_live_samples"
   | "samples_waiting_sync"
-  | "last_synced_time";
+  | "last_synced_time"
+  | "3d_replay"
+  | "trip_replay_title";
 
 const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>> = {
   en: {
@@ -346,6 +348,8 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     uploading_live_samples: "Collecting live samples",
     samples_waiting_sync: "{count} samples waiting to sync",
     last_synced_time: "Last synced {time}",
+    "3d_replay": "3D REPLAY",
+    trip_replay_title: "Trip Replay",
   },
   am: {
     home: "መነሻ",
@@ -465,6 +469,8 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     open_trip_results: "የጉዞ ውጤቶችን ክፈት",
     no_active_trip_prompt: "አሁን ንቁ ጉዞ የለም። መከታተል ለመጀመር ጉዞ ጀምር።",
     sync_sensor_batch: "የሴንሰር ቡድን አመሳስል",
+    "3d_replay": "3D ማሳየት",
+    trip_replay_title: "የጉዞ ማሳየት",
   },
   om: {
     home: "Mana",
@@ -553,6 +559,8 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     delete: "Haqi",
     delete_driver: "Ooftuu haqii",
     delete_driver_confirm: "{email} fi imaloota isaa hunda haqxaa? Kun deebi'ee hin jijjiiramu.",
+    "3d_replay": "3D DUBBISI",
+    trip_replay_title: "Dubbisi Imalaa",
   },
 };
 
