@@ -747,6 +747,67 @@ function CarModel({
 
 // Behind-the-vehicle drone chase camera. It drifts a little with the car's
 // lane position so the road still streams by and the steering reads clearly.
+// Distant vehicle ahead — small, muted, semi-transparent detected vehicle.
+function DistantVehicle() {
+  const ref = useRef<THREE.Group>(null);
+  useFrame((_, delta) => {
+    if (!ref.current) return;
+    // Subtle breathing scale
+    const s = 1 + Math.sin(Date.now() * 0.001) * 0.005;
+    ref.current.scale.setScalar(s);
+  });
+  return (
+    <group ref={ref} position={[0.3, 0.25, -14]} scale={0.35}>
+      {/* Simple box approximation of a car silhouette */}
+      <mesh position={[0, 0.3, 0]}>
+        <boxGeometry args={[1.6, 0.5, 3.2]} />
+        <meshStandardMaterial color="#1A3050" transparent opacity={0.6} roughness={0.8} />
+      </mesh>
+      {/* Cabin */}
+      <mesh position={[0, 0.65, -0.2]}>
+        <boxGeometry args={[1.3, 0.35, 1.8]} />
+        <meshStandardMaterial color="#0A2040" transparent opacity={0.5} roughness={0.9} />
+      </mesh>
+      {/* Tail lights — faint red */}
+      <mesh position={[-0.6, 0.3, 1.6]}>
+        <boxGeometry args={[0.2, 0.08, 0.05]} />
+        <meshBasicMaterial color="#CC2222" transparent opacity={0.6} />
+      </mesh>
+      <mesh position={[0.6, 0.3, 1.6]}>
+        <boxGeometry args={[0.2, 0.08, 0.05]} />
+        <meshBasicMaterial color="#CC2222" transparent opacity={0.6} />
+      </mesh>
+      {/* Detection glow */}
+      <pointLight position={[0, 0.3, 0]} intensity={0.3} color="#3388BB" distance={4} />
+    </group>
+  );
+}
+
+// Sensor particles — floating LiDAR/radar points scattered around the scene.
+const PARTICLE_COUNT = 80;
+const particlePositions = new Float32Array(PARTICLE_COUNT * 3);
+for (let i = 0; i < PARTICLE_COUNT; i++) {
+  particlePositions[i * 3] = (Math.random() - 0.5) * 30;
+  particlePositions[i * 3 + 1] = Math.random() * 6 + 0.5;
+  particlePositions[i * 3 + 2] = (Math.random() - 0.5) * 40 - 5;
+}
+
+function SensorParticles() {
+  const ref = useRef<THREE.Points>(null);
+  useFrame((_, delta) => {
+    if (!ref.current) return;
+    ref.current.rotation.y += delta * 0.02;
+  });
+  return (
+    <points ref={ref} position={[0, 0, -5]}>
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[particlePositions, 3]} />
+      </bufferGeometry>
+      <pointsMaterial size={0.06} color="#3399CC" transparent opacity={0.4} sizeAttenuation />
+    </points>
+  );
+}
+
 function CameraRig({ lateralAccel }: { lateralAccel?: number | null }) {
   const { camera } = useThree();
   const x = useRef(0);
@@ -806,6 +867,10 @@ function Scene(props: Props) {
             <meshBasicMaterial color="#00CCFF" transparent opacity={0.7} />
           </mesh>
           <pointLight position={[0, 0.6, -20]} intensity={1.5} color="#00BBFF" distance={15} />
+          {/* Distant vehicle ahead — detected by sensors */}
+          <DistantVehicle />
+          {/* Sensor particles — floating LiDAR points */}
+          <SensorParticles />
           {/* Contact shadows under vehicle */}
           <ContactShadows position={[0, 0.001, 0]} opacity={0.3} scale={6.5} blur={2.4} far={2} resolution={256} color="#004466" />
         </>
