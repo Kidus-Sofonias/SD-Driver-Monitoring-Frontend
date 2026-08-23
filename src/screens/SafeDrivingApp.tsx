@@ -1,13 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Animated,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { AuthScreen } from "./AuthScreen";
 import { AdminDashboardScreen } from "./AdminDashboardScreen";
@@ -21,6 +13,7 @@ import { TripDetailScreen } from "./TripDetailScreen";
 import { ReviewScreen } from "./ReviewScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import { TripsScreen } from "./TripsScreen";
+import { VehicleSetupScreen } from "./VehicleSetupScreen";
 import { Card } from "../components/Card";
 import { Reveal } from "../components/Motion";
 import { PrimaryButton } from "../components/PrimaryButton";
@@ -31,17 +24,7 @@ import { useApp } from "../state/AppContext";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
 
-type TabKey =
-  | "dashboard"
-  | "drive"
-  | "results"
-  | "trips"
-  | "tripDetail"
-  | "review"
-  | "settings"
-  | "drivers"
-  | "driverDetail"
-  | "partners";
+type TabKey = "dashboard" | "drive" | "results" | "trips" | "tripDetail" | "review" | "settings" | "drivers" | "driverDetail" | "partners" | "vehicleSetup";
 
 export function SafeDrivingApp() {
   const colors = useThemeColors();
@@ -64,12 +47,17 @@ export function SafeDrivingApp() {
     signOut,
     startTrip,
     themeMode,
+    vehicleProfile,
+    vehicleProfileLoading,
   } = useApp();
   const isAdmin = Boolean(session?.user.is_admin);
+  // Phase 3: drivers must pick a vehicle once before entering the app; the
+  // gate clears as soon as a profile exists (admins skip onboarding).
+  const needsVehicleOnboarding = Boolean(
+    session && !isAdmin && vehicleProfile === null && !vehicleProfileLoading
+  );
   const [tab, setTab] = useState<TabKey>("dashboard");
-  const [adminReturnTab, setAdminReturnTab] = useState<
-    "review" | "drivers" | "dashboard" | "driverDetail" | "trips" | "partners"
-  >("review");
+  const [adminReturnTab, setAdminReturnTab] = useState<"review" | "drivers" | "dashboard" | "driverDetail" | "trips" | "partners">("review");
   const [menuOpen, setMenuOpen] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [pageErrorSource, setPageErrorSource] = useState<string | null>(null);
@@ -86,37 +74,24 @@ export function SafeDrivingApp() {
         { key: "drivers", label: t("drivers") },
         { key: "partners", label: "Partners" },
         { key: "review", label: t("review_dashboard") },
-        { key: "settings", label: t("settings") },
+        { key: "settings", label: t("settings") }
       ]
     : [
         { key: "dashboard", label: t("home") },
         { key: "drive", label: t("active_trip") },
         { key: "results", label: t("trip_results") },
         { key: "trips", label: t("trip_history") },
-        { key: "settings", label: t("settings") },
+        { key: "settings", label: t("settings") }
       ];
 
   useEffect(() => {
-    if (
-      isAdmin &&
-      tab !== "dashboard" &&
-      tab !== "review" &&
-      tab !== "settings" &&
-      tab !== "tripDetail" &&
-      tab !== "drivers" &&
-      tab !== "driverDetail" &&
-      tab !== "trips" &&
-      tab !== "partners"
-    ) {
+    if (isAdmin && tab !== "dashboard" && tab !== "review" && tab !== "settings" && tab !== "tripDetail" && tab !== "drivers" && tab !== "driverDetail" && tab !== "trips" && tab !== "partners") {
       setTab("dashboard");
     }
   }, [isAdmin, tab]);
 
   useEffect(() => {
-    if (
-      !isAdmin &&
-      (tab === "review" || tab === "drivers" || tab === "driverDetail")
-    ) {
+    if (!isAdmin && (tab === "review" || tab === "drivers" || tab === "driverDetail")) {
       setTab("dashboard");
     }
   }, [isAdmin, tab]);
@@ -138,12 +113,7 @@ export function SafeDrivingApp() {
       clearSelectedAdminDriver();
       previousUserIdRef.current = currentUserId;
     }
-  }, [
-    clearSelectedAdminDriver,
-    clearSelectedReview,
-    clearSelectedTripDetail,
-    session?.user.id,
-  ]);
+  }, [clearSelectedAdminDriver, clearSelectedReview, clearSelectedTripDetail, session?.user.id]);
 
   useEffect(() => {
     Animated.timing(drawerTranslate, {
@@ -209,13 +179,7 @@ export function SafeDrivingApp() {
     clearSelectedTripDetail();
     clearSelectedReview();
     // Navigate immediately for instant feedback, then load data in background
-    setAdminReturnTab(
-      tab === "driverDetail"
-        ? "driverDetail"
-        : tab === "review"
-          ? "review"
-          : "trips",
-    );
+    setAdminReturnTab(tab === "driverDetail" ? "driverDetail" : tab === "review" ? "review" : "trips");
     setTab("tripDetail");
     setMenuOpen(false);
 
@@ -271,84 +235,53 @@ export function SafeDrivingApp() {
     if (tab === "partners") {
       return "Partner access";
     }
+    if (tab === "vehicleSetup") {
+      return t("vehicle_setup");
+    }
     return tabs.find((item) => item.key === tab)?.label || t("safe_driving");
   }, [tab, tabs, t]);
 
-  let content = isAdmin ? (
-    <AdminDashboardScreen
-      onOpenReview={() => setTab("review")}
-      onOpenTrip={handleOpenTripDetail}
-    />
-  ) : (
-    <DashboardScreen
-      onOpenDrive={() => setTab("drive")}
-      onOpenResults={() => setTab("results")}
-      onOpenTrip={handleOpenTripDetail}
-      onStartTrip={handleStartTrip}
-    />
-  );
+  let content = isAdmin
+    ? <AdminDashboardScreen onOpenReview={() => setTab("review")} onOpenTrip={handleOpenTripDetail} />
+    : <DashboardScreen onOpenDrive={() => setTab("drive")} onOpenResults={() => setTab("results")} onOpenTrip={handleOpenTripDetail} onStartTrip={handleStartTrip} />;
   if (tab === "drive") {
     content = <DriveScreen onOpenResults={() => setTab("results")} />;
   } else if (tab === "results") {
     content = <ResultsScreen />;
   } else if (tab === "trips") {
-    content = (
-      <TripsScreen
-        onOpenTrip={handleOpenTripDetail}
-        onStartTrip={handleStartTrip}
-      />
-    );
+    content = <TripsScreen onOpenTrip={handleOpenTripDetail} onStartTrip={handleStartTrip} />;
   } else if (tab === "tripDetail") {
-    content = (
-      <TripDetailScreen
-        onBack={() => setTab(isAdmin ? adminReturnTab : "trips")}
-      />
-    );
+    content = <TripDetailScreen onBack={() => setTab(isAdmin ? adminReturnTab : "trips")} />;
   } else if (tab === "review") {
     content = <ReviewScreen onOpenTripDetail={handleAdminOpenTripDetail} />;
   } else if (tab === "drivers") {
     content = <AdminDriversScreen onOpenDriver={handleOpenAdminDriver} />;
   } else if (tab === "driverDetail") {
-    content = (
-      <AdminDriverDetailScreen
-        onBack={() => setTab("drivers")}
-        onOpenTrip={handleOpenTripDetail}
-      />
-    );
+    content = <AdminDriverDetailScreen onBack={() => setTab("drivers")} onOpenTrip={handleOpenTripDetail} />;
   } else if (tab === "partners") {
     content = <AdminPartnersScreen />;
   } else if (tab === "settings") {
-    content = <SettingsScreen />;
+    content = <SettingsScreen onOpenVehicle={() => setTab("vehicleSetup")} />;
+  } else if (tab === "vehicleSetup") {
+    content = <VehicleSetupScreen onDone={() => setTab("settings")} />;
   } else if (tab === "dashboard" && isAdmin) {
-    content = (
-      <AdminDashboardScreen
-        onOpenReview={() => setTab("review")}
-        onOpenTrip={handleOpenTripDetail}
-      />
-    );
+    content = <AdminDashboardScreen onOpenReview={() => setTab("review")} onOpenTrip={handleOpenTripDetail} />;
   }
 
   if (booting) {
     return (
       <View style={[styles.centered, { backgroundColor: colors.canvas }]}>
         <ActivityIndicator color={colors.accentStrong} size="large" />
-        <Text style={[styles.bootText, { color: colors.text }]}>
-          {t("loading_app")}
-        </Text>
+        <Text style={[styles.bootText, { color: colors.text }]}>{t("loading_app")}</Text>
       </View>
     );
   }
 
   return (
     <View style={[styles.root, { backgroundColor: colors.canvas }]}>
-      {menuOpen ? (
-        <Pressable
-          style={styles.drawerScrim}
-          onPress={() => setMenuOpen(false)}
-        />
-      ) : null}
+      {menuOpen && !needsVehicleOnboarding ? <Pressable style={styles.drawerScrim} onPress={() => setMenuOpen(false)} /> : null}
 
-      {session ? (
+      {session && !needsVehicleOnboarding ? (
         <Animated.View
           style={[
             styles.drawer,
@@ -365,131 +298,53 @@ export function SafeDrivingApp() {
               contentContainerStyle={styles.drawerScrollContent}
               style={styles.drawerScroll}
             >
-              <View
-                style={[
-                  styles.profilePanel,
-                  { backgroundColor: colors.darkSurface },
-                ]}
-              >
-                <Text style={styles.profileEyebrow}>{t("signed_in_as")}</Text>
-                <Text style={styles.profileName}>
-                  {displayNameFromEmail(session.user.email)}
-                </Text>
-                <Text style={styles.profileRole}>
-                  {translateDynamic(session.user.role)}
-                </Text>
-                <Text style={styles.profileRole}>{session.user.email}</Text>
-                <View style={styles.healthPill}>
-                  <Text style={styles.healthPillText}>{healthLabel}</Text>
-                </View>
+            <View style={[styles.profilePanel, { backgroundColor: colors.darkSurface }]}>
+              <Text style={styles.profileEyebrow}>{t("signed_in_as")}</Text>
+              <Text style={styles.profileName}>{displayNameFromEmail(session.user.email)}</Text>
+              <Text style={styles.profileRole}>{translateDynamic(session.user.role)}</Text>
+              <Text style={styles.profileRole}>{session.user.email}</Text>
+              <View style={styles.healthPill}>
+                <Text style={styles.healthPillText}>{healthLabel}</Text>
               </View>
-              <View
-                style={[
-                  styles.brandPanel,
-                  {
-                    backgroundColor: colors.panelRaised,
-                    borderColor: colors.line,
-                  },
-                ]}
-              >
-                <Text style={[styles.brandLabel, { color: colors.muted }]}>
-                  {t("workspace")}
-                </Text>
-                <Text style={[styles.brandTitle, { color: colors.heading }]}>
-                  {t("safe_driving")}
-                </Text>
-                <Text style={[styles.brandMeta, { color: colors.muted }]}>
-                  {t("app_tagline")}
-                </Text>
-              </View>
+            </View>
+            <View style={[styles.brandPanel, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+              <Text style={[styles.brandLabel, { color: colors.muted }]}>{t("workspace")}</Text>
+              <Text style={[styles.brandTitle, { color: colors.heading }]}>{t("safe_driving")}</Text>
+              <Text style={[styles.brandMeta, { color: colors.muted }]}>{t("app_tagline")}</Text>
+            </View>
 
-              <View style={styles.navList}>
-                {tabs
-                  .filter(
-                    (item) =>
-                      item.key !== "tripDetail" && item.key !== "driverDetail",
-                  )
-                  .map((item) => (
-                    <Pressable
-                      key={item.key}
-                      onPress={() => navigate(item.key)}
-                      style={[
-                        styles.sideNavButton,
-                        {
-                          backgroundColor:
-                            tab === item.key
-                              ? colors.accent
-                              : colors.panelRaised,
-                          borderColor:
-                            tab === item.key
-                              ? colors.accentStrong
-                              : colors.line,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.sideNavLabel,
-                          {
-                            color:
-                              tab === item.key
-                                ? colors.accentStrong
-                                : colors.text,
-                          },
-                        ]}
-                      >
-                        {item.label}
-                      </Text>
-                    </Pressable>
-                  ))}
-              </View>
+            <View style={styles.navList}>
+              {tabs.filter((item) => item.key !== "tripDetail" && item.key !== "driverDetail").map((item) => (
+                <Pressable
+                  key={item.key}
+                  onPress={() => navigate(item.key)}
+                  style={[
+                    styles.sideNavButton,
+                    {
+                      backgroundColor: tab === item.key ? colors.accent : colors.panelRaised,
+                      borderColor: tab === item.key ? colors.accentStrong : colors.line,
+                    },
+                  ]}
+                >
+                  <Text style={[styles.sideNavLabel, { color: tab === item.key ? colors.accentStrong : colors.text }]}>{item.label}</Text>
+                </Pressable>
+              ))}
+            </View>
 
-              <View style={styles.drawerFooter}>
-                <Text
-                  style={[styles.drawerSectionLabel, { color: colors.muted }]}
-                >
-                  {t("theme")}
-                </Text>
-                <View style={styles.themeRow}>
-                  <PrimaryButton
-                    label={t("light")}
-                    onPress={() => setThemeMode("light")}
-                    variant={themeMode === "light" ? "primary" : "secondary"}
-                  />
-                  <PrimaryButton
-                    label={t("dark")}
-                    onPress={() => setThemeMode("dark")}
-                    variant={themeMode === "dark" ? "primary" : "secondary"}
-                  />
-                </View>
-                <Text
-                  style={[styles.drawerSectionLabel, { color: colors.muted }]}
-                >
-                  {t("language")}
-                </Text>
-                <View style={styles.themeRow}>
-                  <PrimaryButton
-                    label={t("english")}
-                    onPress={() => setLanguageMode("en")}
-                    variant={languageMode === "en" ? "primary" : "secondary"}
-                  />
-                  <PrimaryButton
-                    label={t("amharic")}
-                    onPress={() => setLanguageMode("am")}
-                    variant={languageMode === "am" ? "primary" : "secondary"}
-                  />
-                  <PrimaryButton
-                    label={t("oromo")}
-                    onPress={() => setLanguageMode("om")}
-                    variant={languageMode === "om" ? "primary" : "secondary"}
-                  />
-                </View>
-                <PrimaryButton
-                  label={t("sign_out")}
-                  onPress={signOut}
-                  variant="danger"
-                />
+            <View style={styles.drawerFooter}>
+              <Text style={[styles.drawerSectionLabel, { color: colors.muted }]}>{t("theme")}</Text>
+              <View style={styles.themeRow}>
+                <PrimaryButton label={t("light")} onPress={() => setThemeMode("light")} variant={themeMode === "light" ? "primary" : "secondary"} />
+                <PrimaryButton label={t("dark")} onPress={() => setThemeMode("dark")} variant={themeMode === "dark" ? "primary" : "secondary"} />
               </View>
+              <Text style={[styles.drawerSectionLabel, { color: colors.muted }]}>{t("language")}</Text>
+              <View style={styles.themeRow}>
+                <PrimaryButton label={t("english")} onPress={() => setLanguageMode("en")} variant={languageMode === "en" ? "primary" : "secondary"} />
+                <PrimaryButton label={t("amharic")} onPress={() => setLanguageMode("am")} variant={languageMode === "am" ? "primary" : "secondary"} />
+                <PrimaryButton label={t("oromo")} onPress={() => setLanguageMode("om")} variant={languageMode === "om" ? "primary" : "secondary"} />
+              </View>
+              <PrimaryButton label={t("sign_out")} onPress={signOut} variant="danger" />
+            </View>
             </ScrollView>
           </Card>
         </Animated.View>
@@ -518,7 +373,11 @@ export function SafeDrivingApp() {
                 clearError();
               }}
             >
-              <Text style={[styles.errorText, { color: colors.highRisk }]}>
+              <Text
+                style={[styles.errorText, { color: colors.highRisk }]}
+                numberOfLines={4}
+                ellipsizeMode="tail"
+              >
                 {pageError}
               </Text>
             </Pressable>
@@ -526,58 +385,21 @@ export function SafeDrivingApp() {
 
           {!session ? (
             <AuthScreen />
+          ) : needsVehicleOnboarding ? (
+            <VehicleSetupScreen onDone={() => setTab("dashboard")} />
           ) : (
             <View style={styles.shell}>
               <Reveal delay={40}>
-                <View
-                  style={[
-                    styles.topBar,
-                    { backgroundColor: colors.panel, borderColor: colors.line },
-                  ]}
-                >
-                  <Pressable
-                    onPress={() => setMenuOpen(true)}
-                    style={[
-                      styles.burgerButton,
-                      {
-                        borderColor: colors.line,
-                        backgroundColor: colors.panelRaised,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.burgerLine,
-                        { backgroundColor: colors.heading },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.burgerLine,
-                        { backgroundColor: colors.heading },
-                      ]}
-                    />
-                    <View
-                      style={[
-                        styles.burgerLine,
-                        { backgroundColor: colors.heading },
-                      ]}
-                    />
+                <View style={[styles.topBar, { backgroundColor: colors.panel, borderColor: colors.line }]}>
+                  <Pressable onPress={() => setMenuOpen(true)} style={[styles.burgerButton, { borderColor: colors.line, backgroundColor: colors.panelRaised }]}>
+                    <View style={[styles.burgerLine, { backgroundColor: colors.heading }]} />
+                    <View style={[styles.burgerLine, { backgroundColor: colors.heading }]} />
+                    <View style={[styles.burgerLine, { backgroundColor: colors.heading }]} />
                   </Pressable>
                   <View style={styles.topBarCopy}>
-                    <Text
-                      style={[styles.topBarEyebrow, { color: colors.muted }]}
-                    >
-                      {t("safe_driving")}
-                    </Text>
-                    <Text
-                      style={[styles.topBarTitle, { color: colors.heading }]}
-                    >
-                      {pageTitle}
-                    </Text>
-                    <Text style={[styles.topBarMeta, { color: colors.muted }]}>
-                      {session.user.email}
-                    </Text>
+                    <Text style={[styles.topBarEyebrow, { color: colors.muted }]}>{t("safe_driving")}</Text>
+                    <Text style={[styles.topBarTitle, { color: colors.heading }]}>{pageTitle}</Text>
+                    <Text style={[styles.topBarMeta, { color: colors.muted }]}>{session.user.email}</Text>
                   </View>
                 </View>
               </Reveal>
@@ -796,5 +618,8 @@ const styles = StyleSheet.create({
     fontSize: type.caption,
     fontWeight: "700",
     fontFamily: fontFamily.heading,
+    lineHeight: 16,
+    flexShrink: 1,
   },
+  // pageContainer already has alignSelf: "stretch" ensuring full width
 });
