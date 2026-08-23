@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { AnimatedScoreRing } from "../components/AnimatedScoreRing";
@@ -201,12 +201,15 @@ export function TripDetailScreen({ onBack }: Props) {
     return () => { active = false; clearInterval(timer); };
   }, [tripId, token, apiBaseUrl, isAdmin, isLive]);
 
-  /* ── Fetch weather from the first GPS point ── */
+  /* ── Fetch weather from the first GPS point (runs once per trip) ── */
+  const weatherFetchedTripRef = useRef<string | null>(null);
   useEffect(() => {
     if (!tripId || !token) return;
+    if (weatherFetchedTripRef.current === tripId) return;
     const pts = selectedTripRoute?.points;
     const first = pts?.find((p) => p.lat != null && p.lon != null);
     if (!first || first.lat == null || first.lon == null) return;
+    weatherFetchedTripRef.current = tripId;
     const lat = first.lat;
     const lon = first.lon;
     let active = true;
@@ -218,7 +221,8 @@ export function TripDetailScreen({ onBack }: Props) {
     }
     void load();
     return () => { active = false; };
-  }, [tripId, token, apiBaseUrl, selectedTripRoute?.points]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tripId]);
 
   /* ── Derived data ── */
   const displayRoute = liveRoute ?? selectedTripRoute;
@@ -423,19 +427,19 @@ export function TripDetailScreen({ onBack }: Props) {
 
       {/* ─── Fullscreen 3D replay (YouTube-style) ─── */}
       <Modal visible={replay3dOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReplay3dOpen(false)}>
-        <View style={[styles.fsShell, { backgroundColor: "#B0D4F1" }]}>
+        <View style={[styles.fsShell, { backgroundColor: "#060A10" }]}>
           {/* Top bar */}
-          <View style={[styles.fs3dTopBar, { backgroundColor: "rgba(176,212,241,0.92)", borderColor: "rgba(30,144,200,0.3)" }]}>
+          <View style={[styles.fs3dTopBar, { backgroundColor: "rgba(6,10,16,0.92)", borderColor: "rgba(0,212,255,0.2)" }]}>
             <View style={styles.fs3dTopBarLeft}>
-              <Text style={[styles.eyebrow, { color: "#1A6FAA" }]}>3D REPLAY</Text>
-              <Text style={[styles.sectionTitle, { color: "#0D3B5C" }]}>
+              <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>3D REPLAY</Text>
+              <Text style={[styles.sectionTitle, { color: "#E0F0FF" }]}>
                 {`TR-${tripId!.slice(0, 4).toUpperCase()} · ${driverName}`}
               </Text>
             </View>
             <View style={styles.fs3dTopBarRight}>
               {replayPoint ? <StatusPill label="GPS tracked" tone="good" /> : null}
               <Pressable onPress={() => setReplay3dOpen(false)} style={[styles.fs3dCloseBtn, { backgroundColor: "rgba(0,0,0,0.1)" }]}>
-                <Text style={[styles.fs3dCloseText, { color: "#0D3B5C" }]}>✕</Text>
+                <Text style={[styles.fs3dCloseText, { color: "#E0F0FF" }]}>✕</Text>
               </Pressable>
             </View>
           </View>
@@ -448,7 +452,6 @@ export function TripDetailScreen({ onBack }: Props) {
               category={category}
               vehicleWidth={Math.min(width, 1400)}
               interactive
-              compact
               onCurrentPoint={setReplayPoint}
             />
           </View>
@@ -456,7 +459,7 @@ export function TripDetailScreen({ onBack }: Props) {
           {/* PiP map overlay — bottom-right */}
           {replayPoint && (selectedTripRoute?.points?.length ?? 0) >= 2 ? (
             <View style={styles.fs3dPipMap}>
-              <View style={[styles.fs3dPipHeader, { backgroundColor: "rgba(176,212,241,0.9)", borderColor: "rgba(30,144,200,0.3)" }]}>
+              <View style={[styles.fs3dPipHeader, { backgroundColor: "rgba(6,10,16,0.9)", borderColor: "rgba(0,212,255,0.2)" }]}>
                 <Text style={styles.fs3dPipLabel}>MAP</Text>
               </View>
               <RoutePreview
@@ -592,20 +595,6 @@ export function TripDetailScreen({ onBack }: Props) {
           <MetricTile label={t("confidence")} value={formatConfidence(detail.confidence)} />
           <MetricTile label={t("processed")} value={formatDateTime(processedAt)} />
         </View>
-      </Card>
-
-      {/* ─── Reasons ─── */}
-      <Card>
-        <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("top_reasons")}</Text>
-        {detail.reasons.length ? (
-          detail.reasons.map((reason) => (
-            <View key={reason} style={[styles.reasonRow, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-              <Text style={[styles.reasonText, { color: colors.text }]}>{translateDynamic(reason)}</Text>
-            </View>
-          ))
-        ) : (
-          <Text style={[styles.meta, { color: colors.muted }]}>{t("no_reasons_for_trip")}</Text>
-        )}
       </Card>
 
       {/* ─── Events ─── */}
@@ -938,7 +927,7 @@ const styles = StyleSheet.create({
   fs3dPipLabel: {
     fontSize: 10,
     fontWeight: "700",
-    color: "#1A6FAA",
+    color: "#00D4FF",
     letterSpacing: 0.6,
     textTransform: "uppercase",
   },

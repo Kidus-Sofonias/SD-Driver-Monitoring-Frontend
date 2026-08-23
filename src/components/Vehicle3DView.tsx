@@ -205,31 +205,45 @@ function GlbRoad({ speedMps, paused }: { speedMps?: number | null; paused?: bool
     );
   }
 
-  // Fallback: daytime road with green ground and white lane markings.
+  // Fallback: dark perception-style wireframe road with cyan lane lines.
   return (
     <group>
-      {/* Green ground */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.006, 0]}>
+      {/* Dark ground plane */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.008, 0]}>
         <planeGeometry args={[40, 46]} />
-        <meshStandardMaterial color="#6B8E5A" roughness={0.9} metalness={0.0} />
+        <meshStandardMaterial color="#060A10" roughness={0.95} metalness={0.0} />
       </mesh>
-      {/* Asphalt road */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.003, 0]}>
+      {/* Road surface — semi-transparent dark */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]}>
         <planeGeometry args={[8, 46]} />
-        <meshStandardMaterial color="#555F68" roughness={0.8} metalness={0.05} />
+        <meshBasicMaterial color="#0A1018" transparent opacity={0.7} />
       </mesh>
-      {/* White lane edges */}
+      {/* Wireframe road grid overlay — cyan lines */}
+      <Grid
+        position={[0, -0.003, 0]}
+        args={[8, 46]}
+        cellSize={2}
+        cellThickness={0.3}
+        cellColor="#0A3050"
+        sectionSize={8}
+        sectionThickness={0.6}
+        sectionColor="#00AACC"
+        fadeDistance={20}
+        fadeStrength={1.2}
+        infiniteGrid={false}
+      />
+      {/* Cyan glowing lane edges */}
       {[-3.6, 3.6].map((x) => (
         <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.001, 0]}>
           <planeGeometry args={[0.12, 46]} />
-          <meshBasicMaterial color="#EEEEEE" transparent opacity={0.8} />
+          <meshBasicMaterial color="#00D4FF" transparent opacity={0.65} />
         </mesh>
       ))}
-      {/* Scrolling centre dashes — white */}
+      {/* Scrolling centre dashes — cyan glow */}
       {Array.from({ length: 20 }).map((_, i) => (
-        <mesh key={i} position={[0, 0.004, -22.4 + i * 2.4]}>
-          <planeGeometry args={[0.16, 1.3]} />
-          <meshBasicMaterial color="#DDDDDD" transparent opacity={0.7} />
+        <mesh key={i} position={[0, 0.003, -22.4 + i * 2.4]}>
+          <planeGeometry args={[0.14, 1.2]} />
+          <meshBasicMaterial color="#00BBEE" transparent opacity={0.5} />
         </mesh>
       ))}
     </group>
@@ -245,7 +259,7 @@ function seededRand(seed: number) {
 // LiDAR/Radar wireframe cityscape — translucent wireframe boxes scrolling
 // alongside the road. Gives a modern autonomous-vehicle perception vibe
 // instead of solid blocky buildings.
-const WIREFRAME_COLORS = ["#1E90C8", "#2AAE6A", "#6A5ACD", "#CC6688", "#1AADEE"];
+const WIREFRAME_COLORS = ["#00AACC", "#0088AA", "#0099BB", "#00BBDD", "#007799"];
 
 function Cityscape({ speedMps, paused }: { speedMps?: number | null; paused?: boolean }) {
   const offset = useRef(0);
@@ -759,18 +773,18 @@ function Scene(props: Props) {
     <>
       {props.interactive ? <OrbitControls enablePan enableZoom enableRotate target={[0, 0.7, 0]} /> : <CameraRig lateralAccel={props.lateralAccel} />}
       <CameraRig lateralAccel={props.lateralAccel} />
-      {/* Bright daytime sky */}
-      <color attach="background" args={["#B0D4F1"]} />
-      <fog attach="fog" args={["#C8E2F8", 30, 65]} />
-      {/* Daytime lighting — strong sun from above-right */}
-      <ambientLight intensity={0.85} />
-      <hemisphereLight args={["#87CEEB", "#6B8E5A", 0.6]} />
-      <directionalLight position={[5, 15, 8]} intensity={3.2} castShadow color="#FFFDE8" />
-      <directionalLight position={[-6, 10, -4]} intensity={1.2} color="#E0EEFF" />
-      <spotLight position={[0, 14, 6]} angle={0.65} penumbra={1} intensity={1.2} color="#FFFEF5" />
-      {/* Warm fill from above for the vehicle body */}
-      <pointLight position={[0, 5, 3]} intensity={0.8} color="#FFF8E8" distance={15} />
-      {/* Subtle rim light from below for the vehicle undercarriage glow */}
+      {/* Dark perception background — autonomous vehicle HUD style */}
+      <color attach="background" args={["#060A10"]} />
+      <fog attach="fog" args={["#060A10", 18, 48]} />
+      {/* Cool blue/cyan lighting */}
+      <ambientLight intensity={0.5} />
+      <hemisphereLight args={["#3388BB", "#0A1018", 0.5]} />
+      <directionalLight position={[5, 12, 8]} intensity={2.2} castShadow color="#88CCEE" />
+      <directionalLight position={[-6, 8, -4]} intensity={0.8} color="#4488AA" />
+      <spotLight position={[0, 12, 5]} angle={0.7} penumbra={1} intensity={0.8} color="#5599BB" />
+      {/* Blue fill from above for the vehicle body */}
+      <pointLight position={[0, 4, 3]} intensity={0.5} color="#77BBDD" distance={14} />
+      {/* Cyan rim light from below for undercarriage glow */}
       <pointLight position={[0, -0.5, 2]} intensity={0.2} color="#00D4FF" distance={8} />
 
       <CarModel {...props} />
@@ -778,17 +792,17 @@ function Scene(props: Props) {
       {props.showHud ? (
         <>
           <Cityscape speedMps={props.speedMps} paused={props.paused} />
-          <ContactShadows position={[0, 0.001, 0]} opacity={0.25} scale={6.5} blur={2.4} far={2} resolution={256} color="#446688" />
+          <ContactShadows position={[0, 0.001, 0]} opacity={0.3} scale={6.5} blur={2.4} far={2} resolution={256} color="#004466" />
           <Grid
             position={[0, 0, 0]}
             args={[16, 16]}
             cellSize={0.5}
             cellThickness={0.4}
-            cellColor="#2A6090"
+            cellColor="#0A2840"
             sectionSize={2.5}
             sectionThickness={0.8}
-            sectionColor="#1AADEE"
-            fadeDistance={25}
+            sectionColor="#00CCDD"
+            fadeDistance={22}
             fadeStrength={1.4}
             infiniteGrid
           />
@@ -809,7 +823,7 @@ export function Vehicle3DView(props: Props) {
         gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
         onCreated={({ gl }) => {
           gl.toneMapping = THREE.ACESFilmicToneMapping;
-          gl.toneMappingExposure = 1.75;
+          gl.toneMappingExposure = 1.3;
         }}
         camera={{ fov: 36, position: [0, 2.6, 7.5], near: 0.1, far: 80 }}
         style={{ width, height }}

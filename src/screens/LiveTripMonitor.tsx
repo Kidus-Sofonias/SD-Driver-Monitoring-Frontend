@@ -439,10 +439,10 @@ function DetailsView({
 
         {/* Fullscreen expanded 3D stage — YouTube-style with PiP map. */}
         {expanded ? (
-          <View style={[styles.fullscreenOverlay, { backgroundColor: "#B0D4F1" }]}>
+          <View style={[styles.fullscreenOverlay, { backgroundColor: "#060A10" }]}>
             <View style={styles.fullscreenHeader}>
               <View>
-                <Text style={[styles.eyebrow, { color: "#1A6FAA" }]}>LIVE 3D</Text>
+                <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>LIVE 3D</Text>
                 <Text style={[styles.fullscreenTitle, { color: colors.heading }]}>
                   {translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))}
                 </Text>
@@ -451,7 +451,7 @@ function DetailsView({
                 <Text style={{ fontSize: 28, fontWeight: "900", color: "#0D3B5C", fontFamily: fontFamily.display }}>
                   {kmh(latest?.speed_mps)}
                 </Text>
-                <Text style={{ fontSize: 12, color: "#1A6FAA", fontWeight: "700" }}>km/h</Text>
+                <Text style={{ fontSize: 12, color: "#00D4FF", fontWeight: "700" }}>km/h</Text>
                 <Pressable
                   onPress={() => setExpanded(false)}
                   style={[styles.expandBtn, { backgroundColor: "rgba(0,0,0,0.1)", borderColor: "rgba(30,144,200,0.3)" }]}
@@ -476,8 +476,8 @@ function DetailsView({
             {/* PiP map overlay — bottom-right */}
             {hasFix && routePoints.length >= 2 ? (
               <View style={styles.pipMap}>
-                <View style={[styles.pipMapHeader, { backgroundColor: "rgba(176,212,241,0.9)", borderColor: "rgba(30,144,200,0.3)" }]}>
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: "#1A6FAA", letterSpacing: 0.6, textTransform: "uppercase" }}>MAP</Text>
+                <View style={[styles.pipMapHeader, { backgroundColor: "rgba(6,10,16,0.9)", borderColor: "rgba(0,212,255,0.2)" }]}>
+                  <Text style={{ fontSize: 10, fontWeight: "700", color: "#00D4FF", letterSpacing: 0.6, textTransform: "uppercase" }}>MAP</Text>
                 </View>
                 <RoutePreview
                   points={routePoints}
