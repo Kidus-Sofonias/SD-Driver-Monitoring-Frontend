@@ -114,6 +114,7 @@ export function TripDetailScreen({ onBack }: Props) {
   const [admin3dOpen, setAdmin3dOpen] = useState(false);
   const [replay3dOpen, setReplay3dOpen] = useState(false);
   const [weather, setWeather] = useState<WeatherPayload | null>(null);
+  const [currentTime, setCurrentTime] = useState(formatTripTime());
 
   useEffect(() => {
     setIsLive(detail?.status === "active");
@@ -223,6 +224,12 @@ export function TripDetailScreen({ onBack }: Props) {
     return () => { active = false; };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tripId]);
+
+  /* ── Update clock every minute ── */
+  useEffect(() => {
+    const timer = setInterval(() => setCurrentTime(formatTripTime()), 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   /* ── Derived data ── */
   const displayRoute = liveRoute ?? selectedTripRoute;
@@ -452,6 +459,8 @@ export function TripDetailScreen({ onBack }: Props) {
               category={category}
               vehicleWidth={Math.min(width, 1400)}
               interactive
+              weather={weather}
+              tripTime={currentTime}
               onCurrentPoint={setReplayPoint}
             />
           </View>
@@ -528,6 +537,8 @@ export function TripDetailScreen({ onBack }: Props) {
                 category={category}
                 vehicleWidth={isWide ? Math.min(520, Math.max(400, width * 0.42)) : Math.min(380, Math.max(280, width - 60))}
                 interactive={isAdmin}
+                weather={weather}
+                tripTime={currentTime}
                 onCurrentPoint={setReplayPoint}
                 onToggleFullscreen={() => setReplay3dOpen(true)}
               />
@@ -744,6 +755,15 @@ export function TripDetailScreen({ onBack }: Props) {
 }
 
 /* ── Helpers ── */
+
+function formatTripTime(): string {
+  const now = new Date();
+  let h = now.getHours();
+  const m = now.getMinutes().toString().padStart(2, "0");
+  const ampm = h >= 12 ? "PM" : "AM";
+  h = h % 12 || 12;
+  return `${h}:${m} ${ampm}`;
+}
 
 function formatDistanceKm(points: TripRoutePoint[]) {
   if (points.length < 2) return "--";

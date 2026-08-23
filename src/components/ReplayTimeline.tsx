@@ -4,7 +4,8 @@ import { PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react
 import { useI18n, type TranslationKey } from "../i18n";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
-import type { DrivingEvent, TripSample } from "../types/api";
+import type { DrivingEvent, TripSample, WeatherPayload } from "../types/api";
+import { TripHUDOverlay } from "./TripHUDOverlay";
 import { Vehicle3DView } from "./Vehicle3DView";
 
 /**
@@ -60,6 +61,8 @@ type Props = {
   showVehicle?: boolean;
   interactive?: boolean;
   compact?: boolean;
+  weather?: WeatherPayload | null;
+  tripTime?: string;
   onCurrentPoint?: (point: { lat: number; lon: number } | null) => void;
   onToggleFullscreen?: () => void;
 };
@@ -74,6 +77,8 @@ export function ReplayTimeline({
   showVehicle = true,
   interactive = false,
   compact = false,
+  weather,
+  tripTime,
   onCurrentPoint,
   onToggleFullscreen,
 }: Props) {
@@ -264,14 +269,14 @@ export function ReplayTimeline({
               paused={!playing}
               interactive={interactive}
             />
-          </View>
-          <View style={styles.readoutPanel}>
-            <Text style={[styles.readoutBig, { color: colors.heading }]}>{speedKmh ?? "--"}</Text>
-            <Text style={[styles.readoutUnit, { color: colors.muted }]}>km/h</Text>
-            <View style={styles.readoutDivider} />
-            <Text style={[styles.readoutSmall, { color: colors.muted }]}>Long: {motion.longitudinal.toFixed(1)} m/s²</Text>
-            <Text style={[styles.readoutSmall, { color: colors.muted }]}>Lat: {motion.lateral.toFixed(1)} m/s²</Text>
-            <Text style={[styles.readoutSmall, { color: colors.muted }]}>Vert: {motion.vertical.toFixed(1)} m/s²</Text>
+            {/* HUD overlay on top of 3D view */}
+            <TripHUDOverlay
+              speedMps={cur?.speed_mps ?? null}
+              longitudinalAccel={motion.longitudinal}
+              lateralAccel={motion.lateral}
+              weather={weather}
+              time={tripTime}
+            />
           </View>
         </View>
       )}
@@ -442,7 +447,7 @@ const styles = StyleSheet.create({
   root: { gap: spacing.md },
   compactRoot: { gap: spacing.sm },
   playerRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
-  threeDContainer: { flexShrink: 0 },
+  threeDContainer: { flexShrink: 0, position: "relative" as const },
   readoutPanel: { flex: 1, gap: 2 },
   readoutBig: { fontSize: 44, fontWeight: "900", fontFamily: fontFamily.display, letterSpacing: -1, lineHeight: 48 },
   readoutUnit: { fontSize: type.caption, fontWeight: "700", fontFamily: fontFamily.heading, letterSpacing: 0.5, textTransform: "uppercase" as const },
