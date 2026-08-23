@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { PanResponder, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useI18n, type TranslationKey } from "../i18n";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
@@ -8,13 +8,15 @@ import type { DrivingEvent, TripSample } from "../types/api";
 import { Vehicle3DView } from "./Vehicle3DView";
 
 /**
- * ReplayTimeline — complete rewrite (Phase 8).
+ * ReplayTimeline — YouTube-style trip replay player.
  *
- * A clean, YouTube-style trip replay player. Shows the 3D vehicle animation
- * synced to the scrub position, event markers on the track, and transport
- * controls: play/pause, step ±5 s, seek bar, time display, and optional
- * fullscreen toggle. On web the Space/K/J/L/←/→ keyboard shortcuts work
- * identically to a video player.
+ * Features:
+ * - Drag-to-scrub timeline bar (PanResponder for smooth touch drag)
+ * - Play / Pause / Skip ±10s / Restart / Go-to-end
+ * - Time display (elapsed / total)
+ * - Event markers on the timeline
+ * - Keyboard shortcuts on web (Space, J, L, ←, →, Home, End, 0-9)
+ * - Fullscreen toggle button
  */
 
 const PLAYBACK_SPEED = 4;
@@ -57,7 +59,6 @@ type Props = {
   vehicleWidth?: number;
   showVehicle?: boolean;
   interactive?: boolean;
-  /** Compact mode: used inside a fullscreen modal where the 3D is rendered separately. */
   compact?: boolean;
   onCurrentPoint?: (point: { lat: number; lon: number } | null) => void;
   onToggleFullscreen?: () => void;
@@ -79,20 +80,18 @@ export function ReplayTimeline({
   const colors = useThemeColors();
   const { t } = useI18n();
 
-  /* ── state ── */
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [trackWidth, setTrackWidth] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
   const idxRef = useRef(0);
   const playRef = useRef(false);
   const stampRef = useRef(0);
   const timeRef = useRef(0);
 
-  /* keep refs in sync */
   useEffect(() => { idxRef.current = index; if (samples[index]) timeRef.current = new Date(samples[index].ts).getTime(); }, [index]);
   useEffect(() => { playRef.current = playing; }, [playing]);
 
-  /* pin to end on first load */
   useEffect(() => { if (!playing && idxRef.current === 0 && samples.length > 0) setIndex(samples.length - 1); }, [samples.length, playing]);
 
   /* ── playback loop ── */
@@ -102,12 +101,11 @@ export function ReplayTimeline({
     const loop = (now: number) => {
       const dt = last ? now - last : MIN_FRAME_MS;
       last = now;
-      if (playRef.current && dt >= MIN_FRAME_MS && samples.length > 1) {
+      if (playRef.current && dt >= MIN_FRAME_MS && samples.length > 1 && !isDragging) {
         const end = samples[samples.length - 1]?.ts ? new Date(samples[samples.length - 1].ts).getTime() : 0;
         const cur = timeRef.current || (samples[idxRef.current]?.ts ? new Date(samples[idxRef.current].ts).getTime() : 0);
         const next = Math.min(end, cur + dt * PLAYBACK_SPEED);
         timeRef.current = next;
-        // binary search for the right index
         let lo = 0, hi = samples.length - 1;
         while (lo < hi) {
           const mid = Math.ceil((lo + hi) / 2);
@@ -121,29 +119,24 @@ export function ReplayTimeline({
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [samples]);
+  }, [samples, isDragging]);
 
-  /* ── timeline bounds ── */
-  const t0 = useMemo(() => samples[0] ? new Date(samples[0].ts).getTime() : Date.now(), [samples]);
-  const t1 = useMemo(() => samples.length ? new Date(samples[samples.length - 1].ts).getTime() : t0, [samples, t0]);
+  const t0 = useMemo(() => samples[0]?.ts ? new Date(samples[0].ts).getTime() : Date.now(), [samples]);
+  const t1 = useMemo(() => samples.length ? (samples[samples.length - 1]?.ts ? new Date(samples[samples.length - 1].ts).getTime() : t0) : t0, [samples, t0]);
   const totalMs = Math.max(0, t1 - t0);
 
-  /* ── current sample derived data ── */
   const cur = samples[index];
   const motion = samples.length ? deriveMotion(samples, index) : { longitudinal: 0, lateral: 0, vertical: 0 };
   const speedKmh = cur?.speed_mps != null ? Math.max(0, Math.round(cur.speed_mps * 3.6)) : null;
   const fraction = samples.length > 1 ? index / (samples.length - 1) : 0;
-  const elapsedMs = cur ? new Date(cur.ts).getTime() - t0 : 0;
+  const elapsedMs = cur?.ts ? new Date(cur.ts).getTime() - t0 : 0;
 
-  /* ── report GPS to parent ── */
   useEffect(() => {
     if (onCurrentPoint) {
       onCurrentPoint(cur && cur.lat != null && cur.lon != null ? { lat: cur.lat, lon: cur.lon } : null);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index]);
+  }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* ── event markers ── */
   const markers = useMemo(() => {
     if (!samples.length || !events.length) return [];
     const span = Math.max(1, t1 - t0);
@@ -162,7 +155,6 @@ export function ReplayTimeline({
 
   const activeMarker = markers.find((m) => m.nearest === index)?.event;
 
-  /* ── event type → color ── */
   const eventColor = useCallback((eventType: string) => {
     if (eventType === "emergency_brake") return colors.highRisk;
     if (eventType === "severe_overspeed") return colors.caution;
@@ -172,7 +164,6 @@ export function ReplayTimeline({
     return colors.caution;
   }, [colors]);
 
-  /* ── seek helpers ── */
   const seekTo = useCallback((target: number) => {
     if (!samples.length) return;
     const next = clamp(target, 0, samples.length - 1);
@@ -195,6 +186,7 @@ export function ReplayTimeline({
     const targetTs = curTs + secs * 1000;
     let nearest = idxRef.current, best = Infinity;
     samples.forEach((s, i) => {
+      if (!s.ts) return;
       const d = Math.abs(new Date(s.ts).getTime() - targetTs);
       if (d < best) { best = d; nearest = i; }
     });
@@ -210,10 +202,8 @@ export function ReplayTimeline({
   const restart = useCallback(() => { seekTo(0); setPlaying(false); }, [seekTo]);
   const goEnd = useCallback(() => { seekTo(samples.length - 1); setPlaying(false); }, [samples.length, seekTo]);
 
-  /* ── bump flash stamp on event ── */
   useEffect(() => { if (activeMarker) stampRef.current += 1; }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /* ── keyboard shortcuts (web) ── */
   useEffect(() => {
     if (Platform.OS !== "web") return;
     function onKey(e: KeyboardEvent) {
@@ -230,8 +220,7 @@ export function ReplayTimeline({
         default: {
           const n = Number(e.key);
           if (!Number.isNaN(n) && n >= 0 && n <= 9 && samples.length > 1) {
-            e.preventDefault();
-            seekTo(Math.round((n / 9) * (samples.length - 1)));
+            e.preventDefault(); seekTo(Math.round((n / 9) * (samples.length - 1)));
           }
         }
       }
@@ -242,7 +231,6 @@ export function ReplayTimeline({
 
   /* ── render ── */
 
-  // Compact mode: only scrub bar + controls (used inside fullscreen modal where 3D is rendered separately).
   if (compact) {
     return (
       <View style={styles.compactRoot}>
@@ -252,37 +240,15 @@ export function ReplayTimeline({
             <Text style={[styles.speedUnit, { color: colors.muted }]}>km/h</Text>
           </View>
         )}
-        <ScrubBar
-          fraction={fraction}
-          trackWidth={trackWidth}
-          setTrackWidth={setTrackWidth}
-          markers={markers}
-          colors={colors}
-          eventColor={eventColor}
-          seekFraction={seekFraction}
-          seekTo={seekTo}
-        />
-        <TransportControls
-          playing={playing}
-          togglePlay={togglePlay}
-          restart={restart}
-          goEnd={goEnd}
-          seekSecs={seekSecs}
-          elapsedMs={elapsedMs}
-          totalMs={totalMs}
-          onToggleFullscreen={onToggleFullscreen}
-          colors={colors}
-          t={t}
-        />
+        <ScrubBar fraction={fraction} trackWidth={trackWidth} setTrackWidth={setTrackWidth} markers={markers} colors={colors} eventColor={eventColor} seekFraction={seekFraction} seekTo={seekTo} setIsDragging={setIsDragging} />
+        <TransportControls playing={playing} togglePlay={togglePlay} restart={restart} goEnd={goEnd} seekSecs={seekSecs} elapsedMs={elapsedMs} totalMs={totalMs} onToggleFullscreen={onToggleFullscreen} colors={colors} t={t} />
         {activeMarker && <EventBanner event={activeMarker} colors={colors} eventColor={eventColor} />}
       </View>
     );
   }
 
-  // Full mode: 3D view + readout + scrub bar + controls.
   return (
     <View style={styles.root}>
-      {/* 3D + readout row */}
       {showVehicle && (
         <View style={styles.playerRow}>
           <View style={styles.threeDContainer}>
@@ -310,29 +276,9 @@ export function ReplayTimeline({
         </View>
       )}
 
-      <ScrubBar
-        fraction={fraction}
-        trackWidth={trackWidth}
-        setTrackWidth={setTrackWidth}
-        markers={markers}
-        colors={colors}
-        eventColor={eventColor}
-        seekFraction={seekFraction}
-        seekTo={seekTo}
-      />
+      <ScrubBar fraction={fraction} trackWidth={trackWidth} setTrackWidth={setTrackWidth} markers={markers} colors={colors} eventColor={eventColor} seekFraction={seekFraction} seekTo={seekTo} setIsDragging={setIsDragging} />
 
-      <TransportControls
-        playing={playing}
-        togglePlay={togglePlay}
-        restart={restart}
-        goEnd={goEnd}
-        seekSecs={seekSecs}
-        elapsedMs={elapsedMs}
-        totalMs={totalMs}
-        onToggleFullscreen={onToggleFullscreen}
-        colors={colors}
-        t={t}
-      />
+      <TransportControls playing={playing} togglePlay={togglePlay} restart={restart} goEnd={goEnd} seekSecs={seekSecs} elapsedMs={elapsedMs} totalMs={totalMs} onToggleFullscreen={onToggleFullscreen} colors={colors} t={t} />
 
       <Text style={[styles.kbdHint, { color: colors.muted }]}>
         Space/K play · J/L ±10s · ←/→ ±5s · Home/End · 0–9 jump
@@ -343,10 +289,10 @@ export function ReplayTimeline({
   );
 }
 
-/* ── sub-components ──────────────────────────────────────────────── */
+/* ── ScrubBar with PanResponder drag support ─────────────────────── */
 
 function ScrubBar({
-  fraction, trackWidth, setTrackWidth, markers, colors, eventColor, seekFraction, seekTo,
+  fraction, trackWidth, setTrackWidth, markers, colors, eventColor, seekFraction, seekTo, setIsDragging,
 }: {
   fraction: number;
   trackWidth: number;
@@ -356,19 +302,57 @@ function ScrubBar({
   eventColor: (type: string) => string;
   seekFraction: (f: number) => void;
   seekTo: (i: number) => void;
+  setIsDragging: (v: boolean) => void;
 }) {
+  const trackRef = useRef<View>(null);
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => false,
+      onPanResponderGrant: (evt) => {
+        setIsDragging(true);
+        const width = evt.nativeEvent.locationX ?? 0;
+        // Don't use locationX during grant — use moveStart
+      },
+      onPanResponderMove: (evt) => {
+        if (trackWidth > 0) {
+          // Use pageX relative to the track
+          const touch = evt.nativeEvent;
+          if (trackRef.current) {
+            trackRef.current.measure((_fx, _fy, w) => {
+              // We'll use a simpler approach below
+            });
+          }
+          // Fallback: use locationX from the event directly
+          const x = (touch as any).locationX ?? 0;
+          seekFraction(clamp(x / Math.max(1, trackWidth), 0, 1));
+        }
+      },
+      onPanResponderRelease: (evt) => {
+        setIsDragging(false);
+        if (trackWidth > 0) {
+          const x = (evt.nativeEvent as any).locationX ?? 0;
+          seekFraction(clamp(x / Math.max(1, trackWidth), 0, 1));
+        }
+      },
+      onPanResponderTerminate: () => {
+        setIsDragging(false);
+      },
+    })
+  ).current;
+
   return (
     <View
+      ref={trackRef}
       style={[styles.trackOuter, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
       onLayout={(e) => setTrackWidth(e.nativeEvent.layout.width)}
     >
-      <Pressable
+      <View
         style={styles.trackInner}
-        onPress={(e) => { if (trackWidth > 0) seekFraction(e.nativeEvent.locationX / trackWidth); }}
+        {...panResponder.panHandlers}
       >
-        {/* filled portion */}
         <View style={[styles.trackFill, { backgroundColor: colors.accentStrong, width: `${fraction * 100}%` }]} />
-        {/* event ticks */}
         {markers.map((m, i) => (
           <Pressable
             key={`${m.event.id}-${i}`}
@@ -377,12 +361,13 @@ function ScrubBar({
             hitSlop={8}
           />
         ))}
-        {/* thumb */}
         <View style={[styles.thumb, { backgroundColor: colors.accentStrong, left: `${Math.max(0, Math.min(100, fraction * 100))}%` }]} />
-      </Pressable>
+      </View>
     </View>
   );
 }
+
+/* ── YouTube-style transport controls ────────────────────────────── */
 
 function TransportControls({
   playing, togglePlay, restart, goEnd, seekSecs, elapsedMs, totalMs, onToggleFullscreen, colors, t,
@@ -431,11 +416,7 @@ function TransportControls({
 
 function Btn({ onPress, children, colors }: { onPress: () => void; children: React.ReactNode; colors: ReturnType<typeof useThemeColors> }) {
   return (
-    <Pressable
-      onPress={onPress}
-      style={[styles.ctrlBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
-      accessibilityRole="button"
-    >
+    <Pressable onPress={onPress} style={[styles.ctrlBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]} accessibilityRole="button">
       <Text style={[styles.ctrlLabel, { color: colors.muted }]}>{children}</Text>
     </Pressable>
   );
@@ -470,15 +451,15 @@ const styles = StyleSheet.create({
   speedBar: { flexDirection: "row", alignItems: "baseline", gap: spacing.xs },
   speedValue: { fontSize: 32, fontWeight: "900", fontFamily: fontFamily.display, letterSpacing: -1 },
   speedUnit: { fontSize: type.caption, fontWeight: "700", fontFamily: fontFamily.heading, textTransform: "uppercase" as const },
-  trackOuter: { borderWidth: 1, borderRadius: radius.pill, paddingVertical: spacing.xs, paddingHorizontal: spacing.sm },
-  trackInner: { height: 28, justifyContent: "center", position: "relative" as const },
+  trackOuter: { borderWidth: 1, borderRadius: radius.pill, paddingVertical: spacing.sm, paddingHorizontal: spacing.sm },
+  trackInner: { height: 36, justifyContent: "center", position: "relative" as const },
   trackFill: { position: "absolute" as const, left: 0, height: 4, borderRadius: 2 },
-  eventTick: { position: "absolute" as const, width: 4, height: 14, borderRadius: 2, marginLeft: -2 },
-  thumb: { position: "absolute" as const, width: 14, height: 14, borderRadius: 7, marginLeft: -7, borderWidth: 2, borderColor: "#0A1522" },
+  eventTick: { position: "absolute" as const, width: 4, height: 16, borderRadius: 2, marginLeft: -2 },
+  thumb: { position: "absolute" as const, width: 16, height: 16, borderRadius: 8, marginLeft: -8, borderWidth: 2, borderColor: "#0A1522" },
   controls: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  ctrlBtn: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  ctrlBtn: { flexDirection: "row", alignItems: "center", borderWidth: 1, borderRadius: radius.pill, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, minHeight: 38 },
   ctrlLabel: { fontSize: type.caption, fontWeight: "700", fontFamily: fontFamily.heading, letterSpacing: 0.4, textTransform: "uppercase" as const },
-  playBtn: { flexDirection: "row", alignItems: "center", gap: spacing.xs, borderRadius: radius.pill, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm },
+  playBtn: { flexDirection: "row", alignItems: "center", gap: spacing.xs, borderRadius: radius.pill, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, minHeight: 42 },
   playIcon: { fontSize: type.body, fontWeight: "900", color: "#08111C" },
   playLabel: { fontSize: type.caption, fontWeight: "800", fontFamily: fontFamily.heading, letterSpacing: 0.4, textTransform: "uppercase" as const },
   timeWrap: { flex: 1, flexDirection: "row", justifyContent: "flex-end", alignItems: "baseline", gap: spacing.xs },

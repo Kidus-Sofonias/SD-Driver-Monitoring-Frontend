@@ -205,7 +205,7 @@ function GlbRoad({ speedMps, paused }: { speedMps?: number | null; paused?: bool
     );
   }
 
-  // Fallback: dark perception-style wireframe road with cyan lane lines.
+  // Fallback: dark perception-style wireframe road with bright cyan lane lines.
   return (
     <group>
       {/* Dark ground plane */}
@@ -213,37 +213,30 @@ function GlbRoad({ speedMps, paused }: { speedMps?: number | null; paused?: bool
         <planeGeometry args={[40, 46]} />
         <meshStandardMaterial color="#060A10" roughness={0.95} metalness={0.0} />
       </mesh>
-      {/* Road surface — semi-transparent dark */}
+      {/* Road surface — dark with slight transparency */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]}>
-        <planeGeometry args={[8, 46]} />
-        <meshBasicMaterial color="#0A1018" transparent opacity={0.7} />
+        <planeGeometry args={[10, 46]} />
+        <meshBasicMaterial color="#080E18" transparent opacity={0.8} />
       </mesh>
-      {/* Wireframe road grid overlay — cyan lines */}
-      <Grid
-        position={[0, -0.003, 0]}
-        args={[8, 46]}
-        cellSize={2}
-        cellThickness={0.3}
-        cellColor="#0A3050"
-        sectionSize={8}
-        sectionThickness={0.6}
-        sectionColor="#00AACC"
-        fadeDistance={20}
-        fadeStrength={1.2}
-        infiniteGrid={false}
-      />
-      {/* Cyan glowing lane edges */}
-      {[-3.6, 3.6].map((x) => (
+      {/* Bright cyan lane edges — thick glowing lines like the image */}
+      {[-4.0, -3.2, 3.2, 4.0].map((x) => (
         <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.001, 0]}>
-          <planeGeometry args={[0.12, 46]} />
-          <meshBasicMaterial color="#00D4FF" transparent opacity={0.65} />
+          <planeGeometry args={[0.18, 46]} />
+          <meshBasicMaterial color="#00D4FF" transparent opacity={0.8} />
         </mesh>
       ))}
-      {/* Scrolling centre dashes — cyan glow */}
+      {/* Inner lane divider lines — thinner, dimmer */}
+      {[-1.6, 1.6].map((x) => (
+        <mesh key={`inner-${x}`} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.001, 0]}>
+          <planeGeometry args={[0.08, 46]} />
+          <meshBasicMaterial color="#00AACC" transparent opacity={0.4} />
+        </mesh>
+      ))}
+      {/* Scrolling centre dashes — bright cyan */}
       {Array.from({ length: 20 }).map((_, i) => (
         <mesh key={i} position={[0, 0.003, -22.4 + i * 2.4]}>
-          <planeGeometry args={[0.14, 1.2]} />
-          <meshBasicMaterial color="#00BBEE" transparent opacity={0.5} />
+          <planeGeometry args={[0.16, 1.3]} />
+          <meshBasicMaterial color="#00D4FF" transparent opacity={0.6} />
         </mesh>
       ))}
     </group>
@@ -761,8 +754,9 @@ function CameraRig({ lateralAccel }: { lateralAccel?: number | null }) {
     const dt = Math.min(0.05, delta);
     const target = clamp((lateralAccel ?? 0) * 0.09, -0.55, 0.55);
     x.current = spring(x.current, target, 2.2, dt);
-    camera.position.set(x.current, 3.1, 9.0);
-    camera.lookAt(x.current * 0.75, 0.55, 0);
+    // Camera: behind and above the vehicle, looking forward at road vanishing point
+    camera.position.set(x.current, 3.8, 10.0);
+    camera.lookAt(x.current * 0.7, 0.8, -8);
   });
   return null;
 }
@@ -792,20 +786,28 @@ function Scene(props: Props) {
       {props.showHud ? (
         <>
           <Cityscape speedMps={props.speedMps} paused={props.paused} />
-          <ContactShadows position={[0, 0.001, 0]} opacity={0.3} scale={6.5} blur={2.4} far={2} resolution={256} color="#004466" />
+          {/* Full perspective ground grid — extends far to both sides like the image */}
           <Grid
-            position={[0, 0, 0]}
-            args={[16, 16]}
-            cellSize={0.5}
-            cellThickness={0.4}
-            cellColor="#0A2840"
-            sectionSize={2.5}
-            sectionThickness={0.8}
-            sectionColor="#00CCDD"
-            fadeDistance={22}
-            fadeStrength={1.4}
+            position={[0, -0.005, 0]}
+            args={[60, 60]}
+            cellSize={2}
+            cellThickness={0.3}
+            cellColor="#0A3050"
+            sectionSize={10}
+            sectionThickness={0.6}
+            sectionColor="#00BBDD"
+            fadeDistance={50}
+            fadeStrength={1.0}
             infiniteGrid
           />
+          {/* Horizon glow line — bright cyan bar at the vanishing point */}
+          <mesh position={[0, 0.6, -20]}>
+            <planeGeometry args={[30, 0.08]} />
+            <meshBasicMaterial color="#00CCFF" transparent opacity={0.7} />
+          </mesh>
+          <pointLight position={[0, 0.6, -20]} intensity={1.5} color="#00BBFF" distance={15} />
+          {/* Contact shadows under vehicle */}
+          <ContactShadows position={[0, 0.001, 0]} opacity={0.3} scale={6.5} blur={2.4} far={2} resolution={256} color="#004466" />
         </>
       ) : null}
     </>
