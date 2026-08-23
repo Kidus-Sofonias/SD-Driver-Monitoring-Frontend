@@ -205,23 +205,25 @@ function GlbRoad({ speedMps, paused }: { speedMps?: number | null; paused?: bool
     );
   }
 
-  // Fallback: procedural asphalt + scrolling centre dashes (wider, longer).
+  // Fallback: dark road with glowing lane lines (perception/LiDAR style).
   return (
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]}>
         <planeGeometry args={[8, 46]} />
-        <meshStandardMaterial color="#20262F" roughness={0.95} metalness={0.05} />
+        <meshStandardMaterial color="#0C1018" roughness={0.95} metalness={0.1} />
       </mesh>
+      {/* Glowing lane edges */}
       {[-3.6, 3.6].map((x) => (
         <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.002, 0]}>
-          <planeGeometry args={[0.14, 46]} />
-          <meshStandardMaterial color="#9AA7B8" roughness={0.8} />
+          <planeGeometry args={[0.12, 46]} />
+          <meshBasicMaterial color="#00D4FF" transparent opacity={0.5} />
         </mesh>
       ))}
+      {/* Scrolling centre dashes — cyan glow */}
       {Array.from({ length: 20 }).map((_, i) => (
         <mesh key={i} position={[0, 0.005, -22.4 + i * 2.4]}>
-          <planeGeometry args={[0.18, 1.3]} />
-          <meshStandardMaterial color="#C8D2DF" roughness={0.7} />
+          <planeGeometry args={[0.16, 1.3]} />
+          <meshBasicMaterial color="#00D4FF" transparent opacity={0.35} />
         </mesh>
       ))}
     </group>
@@ -234,9 +236,10 @@ function seededRand(seed: number) {
   return x - Math.floor(x);
 }
 
-// Simple box cityscape along both sides of the road, scrolling with it so the
-// sense of forward motion is stronger. Heights/colors vary deterministically.
-const BUILDING_COLORS = ["#526579", "#64798a", "#7d8990", "#465a6b", "#8b8175"];
+// LiDAR/Radar wireframe cityscape — translucent wireframe boxes scrolling
+// alongside the road. Gives a modern autonomous-vehicle perception vibe
+// instead of solid blocky buildings.
+const WIREFRAME_COLORS = ["#00D4FF", "#00E5A0", "#7B61FF", "#FF6B9D", "#00B4D8"];
 
 function Cityscape({ speedMps, paused }: { speedMps?: number | null; paused?: boolean }) {
   const offset = useRef(0);
@@ -273,29 +276,34 @@ function Cityscape({ speedMps, paused }: { speedMps?: number | null; paused?: bo
               const w = 2.0 + r2 * 2.2;
               const x = side * (5.2 + r2 * 1.9);
               const z = -ROAD_TILE / 2 + (b + 0.5) * (ROAD_TILE / count);
-              const color = BUILDING_COLORS[Math.floor(seededRand(tile * 61 + b * 29) * BUILDING_COLORS.length)];
+              const color = WIREFRAME_COLORS[Math.floor(seededRand(tile * 61 + b * 29) * WIREFRAME_COLORS.length)];
               boxes.push(
                 <group key={`${side}-${b}`} position={[x, h / 2, z]}>
-                  <mesh castShadow receiveShadow>
+                  {/* Wireframe box — edges only, translucent fill */}
+                  <mesh>
                     <boxGeometry args={[w, h, 2.6]} />
-                    <meshStandardMaterial color={color} roughness={0.72} metalness={0.04} />
+                    <meshBasicMaterial
+                      color={color}
+                      wireframe
+                      transparent
+                      opacity={0.35}
+                    />
                   </mesh>
-                  <mesh position={[0, h / 2 + 0.08, 0]} castShadow>
-                    <boxGeometry args={[w * 1.05, 0.16, 2.72]} />
-                    <meshStandardMaterial color="#394b5a" roughness={0.82} />
+                  {/* Solid outline edges for crisp wireframe look */}
+                  <lineSegments>
+                    <edgesGeometry args={[new THREE.BoxGeometry(w, h, 2.6)]} />
+                    <lineBasicMaterial color={color} transparent opacity={0.7} />
+                  </lineSegments>
+                  {/* Scanning line effect — horizontal plane sweeping up the building */}
+                  <mesh position={[0, -h / 2 + ((Date.now() * 0.001 + seededRand(tile * 100 + b * 50) * 10) % h), 0]}>
+                    <planeGeometry args={[w * 1.02, 0.06]} />
+                    <meshBasicMaterial color={color} transparent opacity={0.6} side={THREE.DoubleSide} />
                   </mesh>
-                  {/* Repeated facade windows give the skyline depth at chase-camera distance. */}
-                  {Array.from({ length: Math.max(2, Math.floor(h * 1.5)) }).map((_, wi) => (
-                    <mesh key={wi} position={[side < 0 ? w * 0.18 : -w * 0.18, -h / 2 + 0.55 + wi * 0.9, side < 0 ? 1.31 : -1.31]}>
-                      <planeGeometry args={[w * 0.22, 0.34]} />
-                      <meshStandardMaterial
-                        color="#FFF3C4"
-                        emissive="#FFD27D"
-                        emissiveIntensity={0.85}
-                        roughness={0.4}
-                      />
-                    </mesh>
-                  ))}
+                  {/* Ground footprint glow */}
+                  <mesh position={[0, -h / 2 + 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+                    <planeGeometry args={[w + 0.3, 2.9]} />
+                    <meshBasicMaterial color={color} transparent opacity={0.08} />
+                  </mesh>
                 </group>
               );
             }
@@ -709,9 +717,9 @@ function CarModel({
           {/* Critical-event flash ring + red light */}
           <mesh ref={flashRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
             <ringGeometry args={[1.7, 1.82, 64]} />
-            <meshBasicMaterial color="#F87171" transparent opacity={0.9} side={THREE.DoubleSide} />
+            <meshBasicMaterial color="#FF4444" transparent opacity={0.9} side={THREE.DoubleSide} />
           </mesh>
-          <pointLight ref={flashLightRef} position={[0, 1.4, 0]} color="#F87171" distance={6} intensity={0} />
+          <pointLight ref={flashLightRef} position={[0, 1.4, 0]} color="#FF4444" distance={6} intensity={0} />
         </>
       ) : (
         /* Mini fleet cards: a soft ground shadow instead of the full road */
@@ -745,30 +753,32 @@ function Scene(props: Props) {
     <>
       {props.interactive ? <OrbitControls enablePan enableZoom enableRotate target={[0, 0.7, 0]} /> : <CameraRig lateralAccel={props.lateralAccel} />}
       <CameraRig lateralAccel={props.lateralAccel} />
-      {/* Brighter key/fill so the realistic GLBs read clearly */}
-      <color attach="background" args={["#9fc4df"]} />
-      <fog attach="fog" args={["#9fc4df", 16, 48]} />
-      <ambientLight intensity={1.45} />
-      <hemisphereLight args={["#f7fbff", "#7188a2", 0.8]} />
-      <directionalLight position={[5, 10, 6]} intensity={3.2} castShadow />
-      <directionalLight position={[-6, 5, -4]} intensity={1.15} color="#d5e9ff" />
-      <spotLight position={[0, 8, 4]} angle={0.8} penumbra={1} intensity={1.2} color="#fff4d6" />
+      {/* Dark perception-style background for lidar/radar aesthetic */}
+      <color attach="background" args={["#080C14"]} />
+      <fog attach="fog" args={["#080C14", 14, 42]} />
+      <ambientLight intensity={0.4} />
+      <hemisphereLight args={["#4488cc", "#111822", 0.5]} />
+      <directionalLight position={[5, 10, 6]} intensity={1.8} castShadow color="#6699cc" />
+      <directionalLight position={[-6, 5, -4]} intensity={0.7} color="#3366aa" />
+      <spotLight position={[0, 8, 4]} angle={0.8} penumbra={1} intensity={0.6} color="#4488cc" />
+      {/* Subtle rim light from below for the vehicle undercarriage glow */}
+      <pointLight position={[0, -0.5, 2]} intensity={0.3} color="#00D4FF" distance={8} />
 
       <CarModel {...props} />
 
       {props.showHud ? (
         <>
           <Cityscape speedMps={props.speedMps} paused={props.paused} />
-          <ContactShadows position={[0, 0.001, 0]} opacity={0.5} scale={6.5} blur={2.4} far={2} resolution={256} color="#000000" />
+          <ContactShadows position={[0, 0.001, 0]} opacity={0.35} scale={6.5} blur={2.4} far={2} resolution={256} color="#0066AA" />
           <Grid
             position={[0, 0, 0]}
             args={[16, 16]}
             cellSize={0.5}
-            cellThickness={0.6}
-            cellColor={colors.line}
+            cellThickness={0.4}
+            cellColor="#1a3a5c"
             sectionSize={2.5}
-            sectionThickness={1}
-            sectionColor={colors.accentStrong}
+            sectionThickness={0.8}
+            sectionColor="#00D4FF"
             fadeDistance={18}
             fadeStrength={1.4}
             infiniteGrid

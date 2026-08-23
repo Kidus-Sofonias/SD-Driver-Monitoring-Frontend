@@ -437,51 +437,55 @@ function DetailsView({
           />
         </View>
 
-        {/* Fullscreen expanded 3D stage with a live map on the side. */}
+        {/* Fullscreen expanded 3D stage — YouTube-style with PiP map. */}
         {expanded ? (
-          <View style={[styles.fullscreenOverlay, { backgroundColor: "rgba(4,8,14,0.96)" }]}>
+          <View style={[styles.fullscreenOverlay, { backgroundColor: "#080C14" }]}>
             <View style={styles.fullscreenHeader}>
-              <Text style={[styles.fullscreenTitle, { color: colors.heading }]}>
-                {translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))}
-              </Text>
-              <Pressable
-                onPress={() => setExpanded(false)}
-                style={[styles.expandBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.expandLabel, { color: colors.heading }]}>✕</Text>
-              </Pressable>
+              <View>
+                <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>LIVE 3D</Text>
+                <Text style={[styles.fullscreenTitle, { color: colors.heading }]}>
+                  {translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))}
+                </Text>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Text style={{ fontSize: 28, fontWeight: "900", color: "#E8ECF0", fontFamily: fontFamily.display }}>
+                  {kmh(latest?.speed_mps)}
+                </Text>
+                <Text style={{ fontSize: 12, color: "#00D4FF", fontWeight: "700" }}>km/h</Text>
+                <Pressable
+                  onPress={() => setExpanded(false)}
+                  style={[styles.expandBtn, { backgroundColor: "rgba(255,255,255,0.1)", borderColor: "rgba(0,212,255,0.25)" }]}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.expandLabel, { color: "#E8ECF0" }]}>✕</Text>
+                </Pressable>
+              </View>
             </View>
-            <View style={styles.fullscreenBody}>
-              <View style={styles.fullscreenStage}>
-                <Vehicle3DView
-                  category={category}
-                  speedMps={latest?.speed_mps}
-                  longitudinalAccel={latest?.longitudinal_accel_mps2}
-                  lateralAccel={latest?.lateral_accel_mps2}
-                  verticalAccel={latest?.vertical_accel_mps2}
-                  width={Math.min(expandedSize, 560)}
-                  height={Math.round(Math.min(expandedSize, 560) * 0.62)}
-                  showHud
+            <View style={styles.fullscreenStage}>
+              <Vehicle3DView
+                category={category}
+                speedMps={latest?.speed_mps}
+                longitudinalAccel={latest?.longitudinal_accel_mps2}
+                lateralAccel={latest?.lateral_accel_mps2}
+                verticalAccel={latest?.vertical_accel_mps2}
+                width={Math.min(winWidth - 16, 1400)}
+                height={Math.round(Math.min(winWidth - 16, 1400) * 0.5625)}
+                showHud
+              />
+            </View>
+            {/* PiP map overlay — bottom-right */}
+            {hasFix && routePoints.length >= 2 ? (
+              <View style={styles.pipMap}>
+                <View style={[styles.pipMapHeader, { backgroundColor: "rgba(8,12,20,0.9)", borderColor: "rgba(0,212,255,0.25)" }]}>
+                  <Text style={{ fontSize: 10, fontWeight: "700", color: "#00D4FF", letterSpacing: 0.6, textTransform: "uppercase" }}>MAP</Text>
+                </View>
+                <RoutePreview
+                  points={routePoints}
+                  height={180}
+                  currentPoint={latest?.lat != null && latest?.lon != null ? { lat: latest.lat, lon: latest.lon } : null}
                 />
               </View>
-              <View style={styles.fullscreenMap}>
-                <Text style={[styles.fullscreenHint, { color: colors.muted }]}>
-                  {latest?.speed_mps != null ? `${kmh(latest.speed_mps)} km/h` : "--"} ·{" "}
-                  {longAccel != null ? `${longAccel.toFixed(1)} m/s²` : "--"} longitudinal
-                </Text>
-                {routePoints.length >= 2 ? (
-                  <RoutePreview
-                    points={routePoints}
-                    height={Math.round(Math.min(expandedSize, 560) * 0.62) - 40}
-                    showLegend
-                    currentPoint={hasFix && latest?.lat != null && latest?.lon != null ? { lat: latest.lat, lon: latest.lon } : null}
-                  />
-                ) : (
-                  <Text style={[styles.caption, { color: colors.muted }]}>{t("no_gps_fix")}</Text>
-                )}
-              </View>
-            </View>
+            ) : null}
           </View>
         ) : null}
         <View style={styles.tileRow}>
@@ -963,6 +967,21 @@ const styles = StyleSheet.create({
   fullscreenHint: {
     fontSize: type.caption,
     fontFamily: fontFamily.body,
+  },
+  pipMap: {
+    position: "absolute",
+    bottom: 100,
+    right: 16,
+    width: 220,
+    borderRadius: radius.md,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "rgba(0,212,255,0.25)",
+  },
+  pipMapHeader: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderBottomWidth: 1,
   },
   timelineRow: {
     borderWidth: 1,

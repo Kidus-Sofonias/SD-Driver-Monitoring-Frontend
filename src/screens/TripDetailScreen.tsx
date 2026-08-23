@@ -69,6 +69,7 @@ export function TripDetailScreen({ onBack }: Props) {
   const [replayLoading, setReplayLoading] = useState(false);
   const [livePollError, setLivePollError] = useState(false);
   const [admin3dOpen, setAdmin3dOpen] = useState(false);
+  const [replay3dOpen, setReplay3dOpen] = useState(false);
 
   useEffect(() => {
     setIsLive(detail?.status === "active");
@@ -367,7 +368,74 @@ export function TripDetailScreen({ onBack }: Props) {
         </Modal>
       ) : null}
 
-      {/* Phase 7: synchronized replay for completed trips with a sensor timeline. */}
+      {/* Fullscreen 3D replay — YouTube-style with PiP map overlay. */}
+      {replaySamples.length > 1 ? (
+        <Modal visible={replay3dOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReplay3dOpen(false)}>
+          <View style={[styles.fs3dShell, { backgroundColor: "#080C14" }]}>
+            {/* Top bar — YouTube-style translucent controls */}
+            <View style={[styles.fs3dTopBar, { backgroundColor: "rgba(8,12,20,0.85)", borderColor: "rgba(0,212,255,0.15)" }]}>
+              <View style={styles.fs3dTopBarLeft}>
+                <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>3D REPLAY</Text>
+                <Text style={[styles.sectionTitle, { color: "#E8ECF0" }]}>{`TR-${tripId!.slice(0, 4).toUpperCase()}`}</Text>
+              </View>
+              <View style={styles.fs3dTopBarRight}>
+                {replayPoint ? (
+                  <StatusPill label="GPS tracked" tone="good" />
+                ) : null}
+                <Pressable onPress={() => setReplay3dOpen(false)} style={[styles.fs3dCloseBtn]}>
+                  <Text style={[styles.fs3dCloseText]}>✕</Text>
+                </Pressable>
+              </View>
+            </View>
+
+            {/* Main 3D stage — full width, YouTube aspect ratio */}
+            <View style={styles.fs3dStage}>
+              <Vehicle3DView
+                category={resolveTripCategory(detail, vehicleProfile)}
+                speedMps={replaySamples.length > 0 ? replaySamples[Math.min(replaySamples.length - 1, 0)].speed_mps ?? null : null}
+                longitudinalAccel={0}
+                lateralAccel={0}
+                verticalAccel={0}
+                width={Math.min(width, 1400)}
+                height={Math.round(Math.min(width, 1400) * 0.5625)}
+                showHud
+              />
+            </View>
+
+            {/* ReplayTimeline drives the scrub below the 3D player */}
+            <View style={styles.fs3dControls}>
+              <ReplayTimeline
+                samples={replaySamples}
+                events={detail.events}
+                category={resolveTripCategory(detail, vehicleProfile)}
+                vehicleWidth={0}
+                showVehicle={false}
+                interactive
+                onCurrentPoint={setReplayPoint}
+              />
+            </View>
+
+            {/* PiP map overlay — bottom-right corner */}
+            {replayPoint ? (
+              <View style={styles.fs3dPipMap}>
+                <View style={[styles.fs3dPipHeader, { backgroundColor: "rgba(8,12,20,0.9)", borderColor: "rgba(0,212,255,0.25)" }]}>
+                  <Text style={{ fontSize: 10, fontWeight: "700", color: "#00D4FF", letterSpacing: 0.6, textTransform: "uppercase" as const }}>MAP</Text>
+                </View>
+                {(selectedTripRoute?.points?.length ?? 0) >= 2 ? (
+                  <RoutePreview
+                    points={selectedTripRoute!.points}
+                    events={detail.events}
+                    height={180}
+                    currentPoint={replayPoint}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        </Modal>
+      ) : null}
+
+      {/* Phase 7: synchronized replay — YouTube-style 3D player with PiP map. */}
       {!isLive && replaySamples.length > 1 ? (
         <Card>
           <View style={styles.cardHeaderRow}>
@@ -383,20 +451,18 @@ export function TripDetailScreen({ onBack }: Props) {
                 samples={replaySamples}
                 events={detail.events}
                 category={resolveTripCategory(detail, vehicleProfile)}
-                vehicleWidth={isWide ? Math.min(440, Math.max(320, width * 0.36)) : Math.min(320, Math.max(240, width - 80))}
+                vehicleWidth={isWide ? Math.min(520, Math.max(400, width * 0.42)) : Math.min(380, Math.max(280, width - 60))}
                 interactive={isAdmin}
                 onCurrentPoint={setReplayPoint}
+                onToggleFullscreen={() => setReplay3dOpen(true)}
               />
             </View>
             <View style={styles.replayMap}>
               <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("map_and_route")}</Text>
-              {"route" in detail && (detail as { route?: { points?: Array<{ lat: number; lon: number; ts: string }> } }).route?.points &&
-              (detail as { route?: { points?: Array<{ lat: number; lon: number; ts: string }> } }).route!.points!.length >= 2 ? (
+              {(selectedTripRoute?.points?.length ?? 0) >= 2 ? (
                 <RoutePreview
-                  points={
-                    (detail as { route: { points: Array<{ lat: number; lon: number; ts: string }> } }).route.points as never
-                  }
-                  height={220}
+                  points={selectedTripRoute!.points}
+                  events={detail.events}
                   showLegend
                   currentPoint={replayPoint}
                 />
@@ -959,5 +1025,64 @@ const styles = StyleSheet.create({
     fontSize: type.caption,
     fontWeight: "700",
     fontFamily: fontFamily.heading,
+  },
+  /* Fullscreen 3D replay styles */
+  fs3dShell: {
+    flex: 1,
+    backgroundColor: "#080C14",
+  },
+  fs3dTopBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
+    borderBottomWidth: 1,
+  },
+  fs3dTopBarLeft: {
+    gap: 2,
+  },
+  fs3dTopBarRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  fs3dCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  fs3dCloseText: {
+    color: "#E8ECF0",
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  fs3dStage: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  fs3dControls: {
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.lg,
+    paddingTop: spacing.sm,
+  },
+  fs3dPipMap: {
+    position: "absolute",
+    bottom: 100,
+    right: 16,
+    width: 220,
+    borderRadius: radius.md,
+    overflow: "hidden",
+    borderWidth: 1,
+    borderColor: "rgba(0,212,255,0.25)",
+  },
+  fs3dPipHeader: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderBottomWidth: 1,
   },
 });

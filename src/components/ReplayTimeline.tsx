@@ -29,6 +29,8 @@ type Props = {
   interactive?: boolean;
   /** Fires with the replayed sample's GPS position whenever the scrub moves. */
   onCurrentPoint?: (point: { lat: number; lon: number } | null) => void;
+  /** Opens the fullscreen 3D replay viewer. */
+  onToggleFullscreen?: () => void;
 };
 
 type DerivedMotion = {
@@ -70,6 +72,7 @@ export function ReplayTimeline({
   showVehicle = true,
   interactive = false,
   onCurrentPoint,
+  onToggleFullscreen,
 }: Props) {
   const colors = useThemeColors();
   const { t } = useI18n();
@@ -290,9 +293,9 @@ export function ReplayTimeline({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [samples.length]);
 
-  // Bump the critical flash whenever the replayed sample sits on a critical event.
+  // Bump the critical flash whenever the replayed sample sits on any event.
   useEffect(() => {
-    if (currentEvent && (currentEvent.event_type === "emergency_brake" || currentEvent.event_type === "severe_overspeed")) {
+    if (currentEvent) {
       criticalStampRef.current += 1;
     }
   }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -374,7 +377,7 @@ export function ReplayTimeline({
         </Pressable>
       </View>
 
-      {/* Transport controls — YouTube-style: restart, -10s, play/pause, +10s, end */}
+      {/* Transport controls — YouTube-style: restart, -10s, play/pause, +10s, end, fullscreen */}
       <View style={styles.controls}>
         <Pressable
           onPress={() => {
@@ -426,6 +429,16 @@ export function ReplayTimeline({
             / {formatElapsed(Math.max(0, timelineEnd - timelineStart))}
           </Text>
         </View>
+        {onToggleFullscreen ? (
+          <Pressable
+            onPress={onToggleFullscreen}
+            style={[styles.transportButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+            accessibilityRole="button"
+            accessibilityLabel="Open fullscreen 3D view"
+          >
+            <Text style={[styles.transportLabel, { color: colors.muted }]}>⛶ Full</Text>
+          </Pressable>
+        ) : null}
       </View>
       {/* Keyboard hints */}
       <Text style={[styles.kbdHint, { color: colors.muted }]}>
