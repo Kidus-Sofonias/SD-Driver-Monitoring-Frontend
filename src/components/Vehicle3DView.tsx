@@ -205,25 +205,25 @@ function GlbRoad({ speedMps, paused }: { speedMps?: number | null; paused?: bool
     );
   }
 
-  // Fallback: dark road with glowing lane lines (perception/LiDAR style).
+  // Fallback: road with glowing lane lines (perception/LiDAR style, brighter).
   return (
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]}>
         <planeGeometry args={[8, 46]} />
-        <meshStandardMaterial color="#0C1018" roughness={0.95} metalness={0.1} />
+        <meshStandardMaterial color="#1A2840" roughness={0.85} metalness={0.15} />
       </mesh>
       {/* Glowing lane edges */}
       {[-3.6, 3.6].map((x) => (
         <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.002, 0]}>
           <planeGeometry args={[0.12, 46]} />
-          <meshBasicMaterial color="#00D4FF" transparent opacity={0.5} />
+          <meshBasicMaterial color="#00D4FF" transparent opacity={0.6} />
         </mesh>
       ))}
       {/* Scrolling centre dashes — cyan glow */}
       {Array.from({ length: 20 }).map((_, i) => (
         <mesh key={i} position={[0, 0.005, -22.4 + i * 2.4]}>
           <planeGeometry args={[0.16, 1.3]} />
-          <meshBasicMaterial color="#00D4FF" transparent opacity={0.35} />
+          <meshBasicMaterial color="#00D4FF" transparent opacity={0.45} />
         </mesh>
       ))}
     </group>
@@ -753,33 +753,35 @@ function Scene(props: Props) {
     <>
       {props.interactive ? <OrbitControls enablePan enableZoom enableRotate target={[0, 0.7, 0]} /> : <CameraRig lateralAccel={props.lateralAccel} />}
       <CameraRig lateralAccel={props.lateralAccel} />
-      {/* Dark perception-style background for lidar/radar aesthetic */}
-      <color attach="background" args={["#080C14"]} />
-      <fog attach="fog" args={["#080C14", 14, 42]} />
-      <ambientLight intensity={0.4} />
-      <hemisphereLight args={["#4488cc", "#111822", 0.5]} />
-      <directionalLight position={[5, 10, 6]} intensity={1.8} castShadow color="#6699cc" />
-      <directionalLight position={[-6, 5, -4]} intensity={0.7} color="#3366aa" />
-      <spotLight position={[0, 8, 4]} angle={0.8} penumbra={1} intensity={0.6} color="#4488cc" />
+      {/* Bright LiDAR/Radar perception aesthetic — dark but not nighttime */}
+      <color attach="background" args={["#0E1A2A"]} />
+      <fog attach="fog" args={["#0E1A2A", 18, 50]} />
+      <ambientLight intensity={0.7} />
+      <hemisphereLight args={["#66AADD", "#1A2840", 0.65]} />
+      <directionalLight position={[5, 12, 6]} intensity={2.4} castShadow color="#88BBEE" />
+      <directionalLight position={[-6, 8, -4]} intensity={1.0} color="#5588CC" />
+      <spotLight position={[0, 10, 5]} angle={0.7} penumbra={1} intensity={0.9} color="#6699CC" />
+      {/* Warm fill from above for the vehicle body */}
+      <pointLight position={[0, 4, 2]} intensity={0.5} color="#AABBDD" distance={12} />
       {/* Subtle rim light from below for the vehicle undercarriage glow */}
-      <pointLight position={[0, -0.5, 2]} intensity={0.3} color="#00D4FF" distance={8} />
+      <pointLight position={[0, -0.5, 2]} intensity={0.25} color="#00D4FF" distance={8} />
 
       <CarModel {...props} />
 
       {props.showHud ? (
         <>
           <Cityscape speedMps={props.speedMps} paused={props.paused} />
-          <ContactShadows position={[0, 0.001, 0]} opacity={0.35} scale={6.5} blur={2.4} far={2} resolution={256} color="#0066AA" />
+          <ContactShadows position={[0, 0.001, 0]} opacity={0.3} scale={6.5} blur={2.4} far={2} resolution={256} color="#3388BB" />
           <Grid
             position={[0, 0, 0]}
             args={[16, 16]}
             cellSize={0.5}
             cellThickness={0.4}
-            cellColor="#1a3a5c"
+            cellColor="#1E4060"
             sectionSize={2.5}
             sectionThickness={0.8}
             sectionColor="#00D4FF"
-            fadeDistance={18}
+            fadeDistance={22}
             fadeStrength={1.4}
             infiniteGrid
           />
@@ -800,7 +802,7 @@ export function Vehicle3DView(props: Props) {
         gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
         onCreated={({ gl }) => {
           gl.toneMapping = THREE.ACESFilmicToneMapping;
-          gl.toneMappingExposure = 1.35;
+          gl.toneMappingExposure = 1.55;
         }}
         camera={{ fov: 36, position: [0, 2.6, 7.5], near: 0.1, far: 80 }}
         style={{ width, height }}

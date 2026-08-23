@@ -19,32 +19,65 @@ import { useThemeColors } from "../theme/useTheme";
 import { RoutePreview } from "./TripRoutePreview";
 import { groupEventsByType } from "../lib/format";
 import * as api from "../lib/api";
-import type { DrivingEvent, LiveAlertMessage, TripRoute, TripRoutePoint, TripSample, TripTelemetry } from "../types/api";
+import type {
+  DrivingEvent,
+  LiveAlertMessage,
+  TripRoute,
+  TripRoutePoint,
+  TripSample,
+  TripTelemetry,
+  WeatherPayload,
+} from "../types/api";
 
-type Props = {
-  onBack: () => void;
-};
+type Props = { onBack: () => void };
 
 /**
- * Resolve the vehicle class for a trip's 3D replay. Trips recorded before
- * vehicle-aware finalization carry no category (and the field only lives in
- * `breakdown` on older payloads), so fall back to the driver's current
- * vehicle profile — the seeded demo drivers always have one.
+ * Resolve the vehicle class for a trip's 3D replay.
  */
 function resolveTripCategory(
   detail: unknown,
-  vehicleProfile: { category?: string | null } | null
+  vehicleProfile: { category?: string | null } | null,
 ): string | null {
-  const d = (detail ?? null) as { breakdown?: Record<string, unknown>; vehicle_category?: string | null } | null;
-  const fromDetail = d?.vehicle_category ?? (d?.breakdown?.vehicle_category as string | undefined) ?? null;
+  const d = (detail ?? null) as {
+    breakdown?: Record<string, unknown>;
+    vehicle_category?: string | null;
+  } | null;
+  const fromDetail =
+    d?.vehicle_category ?? (d?.breakdown?.vehicle_category as string | undefined) ?? null;
   return fromDetail ?? vehicleProfile?.category ?? null;
+}
+
+/* ── Weather display helper ── */
+function WeatherBadge({ weather }: { weather: WeatherPayload | null }) {
+  const colors = useThemeColors();
+  if (!weather?.current) return null;
+  const c = weather.current;
+  const parts: string[] = [];
+  if (c.weather_label) parts.push(c.weather_label);
+  if (c.temp_c != null) parts.push(`${Math.round(c.temp_c)}°C`);
+  if (c.wind_kph != null) parts.push(`Wind ${Math.round(c.wind_kph)} km/h`);
+  if (c.humidity_pct != null) parts.push(`${Math.round(c.humidity_pct)}% hum`);
+  if (!parts.length) return null;
+  return <StatusPill label={parts.join(" · ")} tone="neutral" />;
 }
 
 export function TripDetailScreen({ onBack }: Props) {
   const colors = useThemeColors();
   const { t, translateDynamic } = useI18n();
   const { width } = useWindowDimensions();
-  const { apiBaseUrl, busy, selectedReview, selectedTripDetail, selectedTripRoute, session, submitReview, vehicleProfile } = useApp();
+  const {
+    apiBaseUrl,
+    busy,
+    selectedReview,
+    selectedTripDetail,
+    selectedTripRoute,
+    session,
+    submitReview,
+    vehicleProfile,
+    adminDrivers,
+    selectedAdminDriver,
+  } = useApp();
+
   const [mapOpen, setMapOpen] = useState(false);
   const [eventsExpanded, setEventsExpanded] = useState(true);
   const [reviewNotes, setReviewNotes] = useState("");
@@ -56,122 +89,138 @@ export function TripDetailScreen({ onBack }: Props) {
   const token = session?.token.access_token ?? null;
   const cleanedRoutePoints = selectedTripRoute ? cleanRoutePoints(selectedTripRoute.points) : [];
 
-  // Live-update support: when the opened trip is still active (e.g. an admin
-  // inspecting a live fleet trip), poll telemetry + route so speed, samples,
-  // event counts and the provisional score keep moving instead of showing a
-  // static snapshot. Stops automatically once the trip is no longer active.
+  /* ── Resolve driver name ── */
+  const driverName = useMemo(() => {
+    // If admin is viewing a specific driver's detail
+    if (selectedAdminDriver) return selectedAdminDriver.email;
+    // Try to match user_id to adminDrivers (only on TripDetail, not ReviewTrip)
+    if (detail && "user_id" in detail && detail.user_id && adminDrivers.length) {
+      const match = adminDrivers.find((d) => d.id === detail!.user_id);
+      if (match) return match.email;
+    }
+    // Fall back to session user
+    return session?.user.email ?? "Driver";
+  }, [selectedAdminDriver, detail, adminDrivers, session?.user.email]);
+
+  /* ── Live-update support ── */
   const [isLive, setIsLive] = useState<boolean>(detail?.status === "active");
   const [liveTelemetry, setLiveTelemetry] = useState<TripTelemetry | null>(null);
   const [liveRoute, setLiveRoute] = useState<TripRoute | null>(null);
-  // Phase 7 replay: raw sensor timeline loaded once per trip.
   const [replaySamples, setReplaySamples] = useState<TripSample[]>([]);
   const [replayPoint, setReplayPoint] = useState<{ lat: number; lon: number } | null>(null);
   const [replayLoading, setReplayLoading] = useState(false);
+  const [replayError, setReplayError] = useState<string | null>(null);
   const [livePollError, setLivePollError] = useState(false);
   const [admin3dOpen, setAdmin3dOpen] = useState(false);
   const [replay3dOpen, setReplay3dOpen] = useState(false);
+  const [weather, setWeather] = useState<WeatherPayload | null>(null);
 
   useEffect(() => {
     setIsLive(detail?.status === "active");
     setLiveTelemetry(null);
     setLiveRoute(null);
     setReplaySamples([]);
+    setReplayError(null);
     setLivePollError(false);
+    setWeather(null);
   }, [tripId, detail?.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load the raw sensor timeline once per trip (replay source).
+  /* ── Load raw sensor timeline (replay source) ── */
   useEffect(() => {
-    if (!tripId || !token) {
-      return;
-    }
-    const activeTripId: string = tripId;
-    const accessToken: string = token;
+    if (!tripId || !token) return;
+    const activeTripId = tripId;
+    const accessToken = token;
     let active = true;
     setReplayLoading(true);
+    setReplayError(null);
     async function load() {
       try {
         const payload = isAdmin
           ? await api.getAdminTripSamples(apiBaseUrl, accessToken, activeTripId)
           : await api.getTripSamples(apiBaseUrl, accessToken, activeTripId);
         if (active) {
-          setReplaySamples(payload.samples ?? []);
+          const samples = payload.samples ?? [];
+          setReplaySamples(samples);
+          if (samples.length < 2) {
+            setReplayError("Not enough sensor samples for replay (need ≥ 2)");
+          }
         }
-      } catch {
-        // Replay is best-effort; the screen works without it.
-      } finally {
+      } catch (err) {
         if (active) {
-          setReplayLoading(false);
+          const msg = err instanceof Error ? err.message : String(err);
+          setReplayError(`Replay unavailable: ${msg}`);
         }
+      } finally {
+        if (active) setReplayLoading(false);
       }
     }
     void load();
-    return () => {
-      active = false;
-    };
+    return () => { active = false; };
   }, [tripId, token, apiBaseUrl, isAdmin]);
 
+  /* ── Live telemetry polling ── */
   useEffect(() => {
-    if (!tripId || !token) {
-      return;
-    }
-    const activeTripId: string = tripId;
-    const accessToken: string = token;
+    if (!tripId || !token) return;
+    const activeTripId = tripId;
+    const accessToken = token;
     let active = true;
     async function poll() {
       try {
         const payload = isAdmin
           ? await api.getAdminTripTelemetry(apiBaseUrl, accessToken, activeTripId)
           : await api.getTripTelemetry(apiBaseUrl, accessToken, activeTripId);
-        if (!active) {
-          return;
-        }
+        if (!active) return;
         setLiveTelemetry(payload);
         setLivePollError(false);
-        if (payload.status !== "active") {
-          setIsLive(false);
-        }
+        if (payload.status !== "active") setIsLive(false);
       } catch {
-        // Keep the last good payload and expose that it may be stale.
-        if (active) {
-          setLivePollError(true);
-        }
+        if (active) setLivePollError(true);
       }
     }
     void poll();
     const timer = setInterval(poll, 3000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
+    return () => { active = false; clearInterval(timer); };
   }, [tripId, token, apiBaseUrl, isAdmin, isLive]);
 
+  /* ── Live route polling ── */
   useEffect(() => {
-    if (!tripId || !token || !isLive) {
-      return;
-    }
-    const activeTripId: string = tripId;
-    const accessToken: string = token;
+    if (!tripId || !token || !isLive) return;
+    const activeTripId = tripId;
+    const accessToken = token;
     let active = true;
     async function poll() {
       try {
         const payload = isAdmin
           ? await api.getAdminTripRoute(apiBaseUrl, accessToken, activeTripId)
           : await api.getTripRoute(apiBaseUrl, accessToken, activeTripId);
-        if (active) {
-          setLiveRoute(payload);
-        }
-      } catch {
-        // Route history is best-effort.
-      }
+        if (active) setLiveRoute(payload);
+      } catch { /* best-effort */ }
     }
     void poll();
     const timer = setInterval(poll, 10000);
-    return () => {
-      active = false;
-      clearInterval(timer);
-    };
+    return () => { active = false; clearInterval(timer); };
   }, [tripId, token, apiBaseUrl, isAdmin, isLive]);
 
+  /* ── Fetch weather from the first GPS point ── */
+  useEffect(() => {
+    if (!tripId || !token) return;
+    const pts = selectedTripRoute?.points;
+    const first = pts?.find((p) => p.lat != null && p.lon != null);
+    if (!first || first.lat == null || first.lon == null) return;
+    const lat = first.lat;
+    const lon = first.lon;
+    let active = true;
+    async function load() {
+      try {
+        const payload = await api.getWeather(apiBaseUrl, token!, lat, lon);
+        if (active) setWeather(payload);
+      } catch { /* weather is decorative */ }
+    }
+    void load();
+    return () => { active = false; };
+  }, [tripId, token, apiBaseUrl, selectedTripRoute?.points]);
+
+  /* ── Derived data ── */
   const displayRoute = liveRoute ?? selectedTripRoute;
   const routePoints = displayRoute ? cleanRoutePoints(displayRoute.points) : [];
   const liveAlerts: LiveAlertMessage[] = liveTelemetry?.recent_alerts ?? [];
@@ -181,9 +230,7 @@ export function TripDetailScreen({ onBack }: Props) {
       : null;
   const liveMapPoints = useMemo<TripRoutePoint[]>(() => {
     const latest = liveTelemetry?.latest;
-    if (!liveCurrentPoint) {
-      return routePoints;
-    }
+    if (!liveCurrentPoint) return routePoints;
     const latestPoint: TripRoutePoint = {
       ts: latest?.ts ?? new Date().toISOString(),
       ...liveCurrentPoint,
@@ -199,7 +246,7 @@ export function TripDetailScreen({ onBack }: Props) {
   const liveMapEvents = useMemo<DrivingEvent[]>(
     () =>
       liveAlerts
-        .filter((alert) => alert.type === "event_alert" || alert.type === "accident_alert")
+        .filter((a) => a.type === "event_alert" || a.type === "accident_alert")
         .map((alert, index) => {
           const event = alert.event;
           return {
@@ -213,9 +260,10 @@ export function TripDetailScreen({ onBack }: Props) {
             created_at: alert.sent_at ?? new Date().toISOString(),
           };
         }),
-    [liveAlerts, tripId]
+    [liveAlerts, tripId],
   );
 
+  /* ── Loading / empty states ── */
   if (!detail) {
     if (busy) {
       return (
@@ -236,22 +284,27 @@ export function TripDetailScreen({ onBack }: Props) {
   }
 
   const processedAt = detail.processed_at ?? ("ended_at" in detail ? detail.ended_at : null);
-
-  const speedKmh = liveTelemetry?.latest?.speed_mps != null
-    ? `${Math.max(0, Math.round(liveTelemetry.latest.speed_mps * 3.6))} km/h`
-    : "--";
+  const startedAt = "started_at" in detail ? (detail as { started_at?: string }).started_at : null;
+  const endedAt = "ended_at" in detail ? (detail as { ended_at?: string | null }).ended_at : null;
+  const speedKmh =
+    liveTelemetry?.latest?.speed_mps != null
+      ? `${Math.max(0, Math.round(liveTelemetry.latest.speed_mps * 3.6))} km/h`
+      : "--";
   const liveScore = liveTelemetry?.live_score?.score;
   const liveRisk = liveTelemetry?.live_score?.risk_level;
+  const category = resolveTripCategory(detail, vehicleProfile);
 
   return (
     <View style={styles.root}>
-      {/* Live strip — only while the trip is still active (admin fleet -> detail). */}
+      {/* ─── Live strip (admin watching active trip) ─── */}
       {isLive && liveTelemetry ? (
         <Card style={styles.liveCard}>
           <View style={styles.liveHeader}>
             <View style={styles.liveHeaderCopy}>
               <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("live_telemetry")}</Text>
-              <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("trip_in_progress")}</Text>
+              <Text style={[styles.sectionTitle, { color: colors.heading }]}>
+                {t("trip_in_progress")}
+              </Text>
             </View>
             <View style={styles.liveBadges}>
               <StatusPill label={livePollError ? t("connection_stale") : t("live")} tone={livePollError ? "warn" : "good"} />
@@ -262,7 +315,6 @@ export function TripDetailScreen({ onBack }: Props) {
             </View>
           </View>
           <View style={[styles.liveMapRow, isWide && isAdmin ? styles.liveMapRowWide : null]}>
-            {/* Live 3D vehicle (admin watching a fleet trip). */}
             <View style={styles.liveVehicleStage}>
               <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("trip_replay")}</Text>
               <Vehicle3DView
@@ -281,7 +333,9 @@ export function TripDetailScreen({ onBack }: Props) {
                   accessibilityRole="button"
                   accessibilityLabel="Open interactive 3D viewer"
                 >
-                  <Text style={[styles.view3dButtonText, { color: colors.heading }]}>Open interactive 3D</Text>
+                  <Text style={[styles.view3dButtonText, { color: colors.heading }]}>
+                    Open interactive 3D
+                  </Text>
                 </Pressable>
               ) : null}
             </View>
@@ -303,7 +357,9 @@ export function TripDetailScreen({ onBack }: Props) {
                 />
               ) : (
                 <View style={[styles.liveMapEmpty, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-                  <Text style={[styles.meta, { color: colors.muted }]}>Waiting for the first GPS fix. The 3D view remains available.</Text>
+                  <Text style={[styles.meta, { color: colors.muted }]}>
+                    Waiting for the first GPS fix. The 3D view remains available.
+                  </Text>
                 </View>
               )}
             </View>
@@ -316,11 +372,7 @@ export function TripDetailScreen({ onBack }: Props) {
           {Object.keys(liveTelemetry.event_counts).length > 0 ? (
             <View style={styles.liveCounters}>
               {Object.entries(liveTelemetry.event_counts).map(([eventType, count]) => (
-                <StatusPill
-                  key={eventType}
-                  label={`${titleCase(eventType.replace(/_/g, " "))} ×${count}`}
-                  tone="warn"
-                />
+                <StatusPill key={eventType} label={`${titleCase(eventType.replace(/_/g, " "))} ×${count}`} tone="warn" />
               ))}
             </View>
           ) : null}
@@ -339,10 +391,11 @@ export function TripDetailScreen({ onBack }: Props) {
         </Card>
       ) : null}
 
+      {/* ─── Admin fullscreen 3D modal ─── */}
       {isAdmin && isLive && liveTelemetry ? (
         <Modal visible={admin3dOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setAdmin3dOpen(false)}>
-          <View style={[styles.admin3dShell, { backgroundColor: colors.canvas }]}>
-            <View style={[styles.admin3dHeader, { backgroundColor: colors.panel, borderColor: colors.line }]}>
+          <View style={[styles.fsShell, { backgroundColor: colors.canvas }]}>
+            <View style={[styles.fullscreenHeader, { backgroundColor: colors.panel, borderColor: colors.line }]}>
               <View>
                 <Text style={[styles.eyebrow, { color: colors.muted }]}>ADMIN VIEW</Text>
                 <Text style={[styles.sectionTitle, { color: colors.heading }]}>Interactive vehicle inspection</Text>
@@ -351,7 +404,7 @@ export function TripDetailScreen({ onBack }: Props) {
                 <Text style={[styles.closeButtonText, { color: colors.heading }]}>Close</Text>
               </Pressable>
             </View>
-            <View style={styles.admin3dStage}>
+            <View style={styles.fs3dStage}>
               <Vehicle3DView
                 category={liveTelemetry.vehicle_category ?? null}
                 speedMps={liveTelemetry.latest?.speed_mps}
@@ -368,74 +421,93 @@ export function TripDetailScreen({ onBack }: Props) {
         </Modal>
       ) : null}
 
-      {/* Fullscreen 3D replay — YouTube-style with PiP map overlay. */}
-      {replaySamples.length > 1 ? (
-        <Modal visible={replay3dOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReplay3dOpen(false)}>
-          <View style={[styles.fs3dShell, { backgroundColor: "#080C14" }]}>
-            {/* Top bar — YouTube-style translucent controls */}
-            <View style={[styles.fs3dTopBar, { backgroundColor: "rgba(8,12,20,0.85)", borderColor: "rgba(0,212,255,0.15)" }]}>
-              <View style={styles.fs3dTopBarLeft}>
-                <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>3D REPLAY</Text>
-                <Text style={[styles.sectionTitle, { color: "#E8ECF0" }]}>{`TR-${tripId!.slice(0, 4).toUpperCase()}`}</Text>
-              </View>
-              <View style={styles.fs3dTopBarRight}>
-                {replayPoint ? (
-                  <StatusPill label="GPS tracked" tone="good" />
-                ) : null}
-                <Pressable onPress={() => setReplay3dOpen(false)} style={[styles.fs3dCloseBtn]}>
-                  <Text style={[styles.fs3dCloseText]}>✕</Text>
-                </Pressable>
-              </View>
+      {/* ─── Fullscreen 3D replay (YouTube-style) ─── */}
+      <Modal visible={replay3dOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReplay3dOpen(false)}>
+        <View style={[styles.fsShell, { backgroundColor: "#0E1A2A" }]}>
+          {/* Top bar */}
+          <View style={[styles.fs3dTopBar, { backgroundColor: "rgba(14,26,42,0.9)", borderColor: "rgba(0,212,255,0.15)" }]}>
+            <View style={styles.fs3dTopBarLeft}>
+              <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>3D REPLAY</Text>
+              <Text style={[styles.sectionTitle, { color: "#E8ECF0" }]}>
+                {`TR-${tripId!.slice(0, 4).toUpperCase()} · ${driverName}`}
+              </Text>
             </View>
-
-            {/* Main 3D stage — full width, YouTube aspect ratio */}
-            <View style={styles.fs3dStage}>
-              <Vehicle3DView
-                category={resolveTripCategory(detail, vehicleProfile)}
-                speedMps={replaySamples.length > 0 ? replaySamples[Math.min(replaySamples.length - 1, 0)].speed_mps ?? null : null}
-                longitudinalAccel={0}
-                lateralAccel={0}
-                verticalAccel={0}
-                width={Math.min(width, 1400)}
-                height={Math.round(Math.min(width, 1400) * 0.5625)}
-                showHud
-              />
+            <View style={styles.fs3dTopBarRight}>
+              {replayPoint ? <StatusPill label="GPS tracked" tone="good" /> : null}
+              <Pressable onPress={() => setReplay3dOpen(false)} style={styles.fs3dCloseBtn}>
+                <Text style={styles.fs3dCloseText}>✕</Text>
+              </Pressable>
             </View>
-
-            {/* ReplayTimeline drives the scrub below the 3D player */}
-            <View style={styles.fs3dControls}>
-              <ReplayTimeline
-                samples={replaySamples}
-                events={detail.events}
-                category={resolveTripCategory(detail, vehicleProfile)}
-                vehicleWidth={0}
-                showVehicle={false}
-                interactive
-                onCurrentPoint={setReplayPoint}
-              />
-            </View>
-
-            {/* PiP map overlay — bottom-right corner */}
-            {replayPoint ? (
-              <View style={styles.fs3dPipMap}>
-                <View style={[styles.fs3dPipHeader, { backgroundColor: "rgba(8,12,20,0.9)", borderColor: "rgba(0,212,255,0.25)" }]}>
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: "#00D4FF", letterSpacing: 0.6, textTransform: "uppercase" as const }}>MAP</Text>
-                </View>
-                {(selectedTripRoute?.points?.length ?? 0) >= 2 ? (
-                  <RoutePreview
-                    points={selectedTripRoute!.points}
-                    events={detail.events}
-                    height={180}
-                    currentPoint={replayPoint}
-                  />
-                ) : null}
-              </View>
-            ) : null}
           </View>
-        </Modal>
-      ) : null}
 
-      {/* Phase 7: synchronized replay — YouTube-style 3D player with PiP map. */}
+          {/* Main 3D stage — full width */}
+          <View style={styles.fs3dMainStage}>
+            <ReplayTimeline
+              samples={replaySamples}
+              events={detail.events}
+              category={category}
+              vehicleWidth={Math.min(width, 1400)}
+              interactive
+              compact
+              onCurrentPoint={setReplayPoint}
+            />
+          </View>
+
+          {/* PiP map overlay — bottom-right */}
+          {replayPoint && (selectedTripRoute?.points?.length ?? 0) >= 2 ? (
+            <View style={styles.fs3dPipMap}>
+              <View style={[styles.fs3dPipHeader, { backgroundColor: "rgba(14,26,42,0.9)", borderColor: "rgba(0,212,255,0.25)" }]}>
+                <Text style={styles.fs3dPipLabel}>MAP</Text>
+              </View>
+              <RoutePreview
+                points={selectedTripRoute!.points}
+                events={detail.events}
+                height={180}
+                currentPoint={replayPoint}
+              />
+            </View>
+          ) : null}
+        </View>
+      </Modal>
+
+      {/* ─── Trip Info card: driver, time, weather, category ─── */}
+      <Card>
+        <Text style={[styles.eyebrow, { color: colors.muted }]}>TRIP INFO</Text>
+        <View style={[styles.tripInfoGrid, isWide ? styles.tripInfoGridWide : null]}>
+          <View style={styles.tripInfoItem}>
+            <Text style={[styles.tripInfoLabel, { color: colors.muted }]}>Driver</Text>
+            <Text style={[styles.tripInfoValue, { color: colors.heading }]} numberOfLines={1}>
+              {driverName}
+            </Text>
+          </View>
+          <View style={styles.tripInfoItem}>
+            <Text style={[styles.tripInfoLabel, { color: colors.muted }]}>Started</Text>
+            <Text style={[styles.tripInfoValue, { color: colors.heading }]}>
+              {startedAt ? formatDateTime(startedAt) : "--"}
+            </Text>
+          </View>
+          <View style={styles.tripInfoItem}>
+            <Text style={[styles.tripInfoLabel, { color: colors.muted }]}>Ended</Text>
+            <Text style={[styles.tripInfoValue, { color: colors.heading }]}>
+              {endedAt ? formatDateTime(endedAt) : isLive ? "In progress" : "--"}
+            </Text>
+          </View>
+          {category ? (
+            <View style={styles.tripInfoItem}>
+              <Text style={[styles.tripInfoLabel, { color: colors.muted }]}>Vehicle</Text>
+              <Text style={[styles.tripInfoValue, { color: colors.heading }]}>
+                {titleCase(category.replace(/_/g, " "))}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        <View style={styles.tripInfoBadges}>
+          <WeatherBadge weather={weather} />
+          {isLive ? <StatusPill label="Active trip" tone="good" /> : null}
+        </View>
+      </Card>
+
+      {/* ─── Replay (inline + fullscreen) ─── */}
       {!isLive && replaySamples.length > 1 ? (
         <Card>
           <View style={styles.cardHeaderRow}>
@@ -443,14 +515,14 @@ export function TripDetailScreen({ onBack }: Props) {
               <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("trip_replay")}</Text>
               <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("replay_title")}</Text>
             </View>
-            <StatusPill label={`${replaySamples.length} ${t("samples_word")}`} tone="neutral" />
+            <StatusPill label={`${replaySamples.length} samples`} tone="neutral" />
           </View>
           <View style={isWide ? styles.replayWideRow : null}>
             <View style={styles.replayMain}>
               <ReplayTimeline
                 samples={replaySamples}
                 events={detail.events}
-                category={resolveTripCategory(detail, vehicleProfile)}
+                category={category}
                 vehicleWidth={isWide ? Math.min(520, Math.max(400, width * 0.42)) : Math.min(380, Math.max(280, width - 60))}
                 interactive={isAdmin}
                 onCurrentPoint={setReplayPoint}
@@ -466,16 +538,29 @@ export function TripDetailScreen({ onBack }: Props) {
                   showLegend
                   currentPoint={replayPoint}
                 />
-              ) : null}
+              ) : (
+                <View style={[styles.replayMapEmpty, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+                  <Text style={[styles.meta, { color: colors.muted }]}>No route data available</Text>
+                </View>
+              )}
             </View>
           </View>
         </Card>
       ) : !isLive && replayLoading ? (
         <Card>
+          <Text style={[styles.eyebrow, { color: colors.muted }]}>REPLAY</Text>
           <SkeletonCard lines={3} />
+        </Card>
+      ) : !isLive && replayError ? (
+        <Card>
+          <Text style={[styles.eyebrow, { color: colors.muted }]}>REPLAY</Text>
+          <View style={[styles.errorBox, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+            <Text style={[styles.errorText, { color: colors.caution }]}>{replayError}</Text>
+          </View>
         </Card>
       ) : null}
 
+      {/* ─── Score + summary ─── */}
       <Card>
         <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("trip_details")}</Text>
         <View style={[styles.summaryRow, isWide ? styles.summaryRowWide : null]}>
@@ -483,12 +568,13 @@ export function TripDetailScreen({ onBack }: Props) {
           <View style={styles.summaryBody}>
             <View style={styles.header}>
               <View>
-                <Text style={[styles.sectionTitle, { color: colors.heading }]}>{`TR-${tripId!.slice(0, 4).toUpperCase()}`}</Text>
+                <Text style={[styles.sectionTitle, { color: colors.heading }]}>
+                  {`TR-${tripId!.slice(0, 4).toUpperCase()}`}
+                </Text>
                 <Text style={[styles.meta, { color: colors.muted }]}>{formatDateTime(processedAt)}</Text>
               </View>
               <PrimaryButton label={t("back_to_history")} onPress={onBack} variant="secondary" />
             </View>
-
             <View style={styles.badgeRow}>
               <StatusPill
                 label={translateDynamic(titleCase(detail.risk_level || "unknown"))}
@@ -496,15 +582,11 @@ export function TripDetailScreen({ onBack }: Props) {
               />
               <StatusPill label={`${t("confidence")} ${formatPercent(detail.confidence)}`} tone="neutral" />
             </View>
-
             <Text style={[styles.copy, { color: colors.muted }]}>
-              {detail.reasons.length
-                ? translateDynamic(detail.reasons[0])
-                : t("no_reasons_for_trip")}
+              {detail.reasons.length ? translateDynamic(detail.reasons[0]) : t("no_reasons_for_trip")}
             </Text>
           </View>
         </View>
-
         <View style={[styles.metricsRow, !isWide ? styles.metricsStack : null]}>
           <MetricTile label={t("probability")} value={formatPercent(detail.risk_probability)} />
           <MetricTile label={t("confidence")} value={formatConfidence(detail.confidence)} />
@@ -512,6 +594,7 @@ export function TripDetailScreen({ onBack }: Props) {
         </View>
       </Card>
 
+      {/* ─── Reasons ─── */}
       <Card>
         <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("top_reasons")}</Text>
         {detail.reasons.length ? (
@@ -525,8 +608,9 @@ export function TripDetailScreen({ onBack }: Props) {
         )}
       </Card>
 
+      {/* ─── Events ─── */}
       <Card>
-        <Pressable onPress={() => setEventsExpanded((prev) => !prev)} style={styles.summaryHeader}>
+        <Pressable onPress={() => setEventsExpanded((p) => !p)} style={styles.summaryHeader}>
           <View style={styles.summaryHeaderLeft}>
             <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("generated_events")}</Text>
             <Text style={[styles.summaryTitle, { color: colors.heading }]}>
@@ -539,7 +623,7 @@ export function TripDetailScreen({ onBack }: Props) {
           <View style={styles.eventsList}>
             {groupEventsByType(detail.events).map((group) => (
               <View key={group.key} style={[styles.eventRow, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-                <View style={styles.eventText}>
+                <View style={styles.eventTextCol}>
                   <Text style={[styles.eventTitle, { color: colors.heading }]}>
                     {translateDynamic(titleCase(group.event_type))}
                     <Text style={[styles.eventCount, { color: colors.muted }]}> ×{group.count}</Text>
@@ -557,11 +641,18 @@ export function TripDetailScreen({ onBack }: Props) {
         ) : null}
       </Card>
 
+      {/* ─── Route map ─── */}
       {displayRoute?.points.length && !isLive ? (
         <Card>
-          <Text style={[styles.eyebrow, { color: colors.muted }]}>{displayRoute === liveRoute ? t("live_route") : "Historical route"}</Text>
+          <Text style={[styles.eyebrow, { color: colors.muted }]}>
+            {displayRoute === liveRoute ? t("live_route") : "Historical route"}
+          </Text>
           <View style={styles.routeSection}>
-            <RoutePreview points={displayRoute.points} snappedPoints={displayRoute.snapped_points ?? []} events={detail.events} />
+            <RoutePreview
+              points={displayRoute.points}
+              snappedPoints={displayRoute.snapped_points ?? []}
+              events={detail.events}
+            />
             <View style={[styles.routeActions, !isWide ? styles.routeActionsStack : null]}>
               <View style={styles.routeActionButton}>
                 <PrimaryButton label="Open full screen map" onPress={() => setMapOpen(true)} />
@@ -584,6 +675,7 @@ export function TripDetailScreen({ onBack }: Props) {
         </Card>
       ) : null}
 
+      {/* ─── ML review detail ─── */}
       {"rule_score" in detail || "predicted_label" in detail ? (
         <Card>
           <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("trip_review_detail")}</Text>
@@ -593,8 +685,6 @@ export function TripDetailScreen({ onBack }: Props) {
             <MetricTile label={t("model_influence")} value={formatPercent(detail.ml_blend_weight)} />
             <MetricTile label={t("events_label")} value={detail.events.length.toString()} />
           </View>
-
-          {/* Review controls — only show when selectedReview is active (from review context) */}
           {selectedReview && !reviewSubmitted ? (
             <View style={styles.reviewSection}>
               <TextField
@@ -609,10 +699,7 @@ export function TripDetailScreen({ onBack }: Props) {
                 <View style={styles.reviewActionButton}>
                   <PrimaryButton
                     label={t("mark_safe")}
-                    onPress={async () => {
-                      await submitReview(0, reviewNotes);
-                      setReviewSubmitted(true);
-                    }}
+                    onPress={async () => { await submitReview(0, reviewNotes); setReviewSubmitted(true); }}
                     loading={busy}
                     variant="secondary"
                   />
@@ -620,20 +707,14 @@ export function TripDetailScreen({ onBack }: Props) {
                 <View style={styles.reviewActionButton}>
                   <PrimaryButton
                     label={t("mark_risky")}
-                    onPress={async () => {
-                      await submitReview(1, reviewNotes);
-                      setReviewSubmitted(true);
-                    }}
+                    onPress={async () => { await submitReview(1, reviewNotes); setReviewSubmitted(true); }}
                     loading={busy}
                   />
                 </View>
               </View>
               <PrimaryButton
                 label={t("clear_label")}
-                onPress={async () => {
-                  await submitReview(null, reviewNotes);
-                  setReviewSubmitted(true);
-                }}
+                onPress={async () => { await submitReview(null, reviewNotes); setReviewSubmitted(true); }}
                 loading={busy}
                 variant="danger"
               />
@@ -644,6 +725,7 @@ export function TripDetailScreen({ onBack }: Props) {
         </Card>
       ) : null}
 
+      {/* ─── Fullscreen map modal ─── */}
       <Modal visible={mapOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setMapOpen(false)}>
         <View style={[styles.fullscreenMapShell, { backgroundColor: colors.canvas }]}>
           <View style={[styles.fullscreenHeader, { backgroundColor: colors.panel, borderColor: colors.line }]}>
@@ -672,31 +754,25 @@ export function TripDetailScreen({ onBack }: Props) {
   );
 }
 
-function formatDistanceKm(points: TripRoutePoint[]) {
-  if (points.length < 2) {
-    return "--";
-  }
+/* ── Helpers ── */
 
-  let distanceKm = 0;
-  for (let index = 1; index < points.length; index += 1) {
-    distanceKm += haversineKm(points[index - 1], points[index]);
-  }
-  return `${distanceKm.toFixed(distanceKm >= 10 ? 1 : 2)} km`;
+function formatDistanceKm(points: TripRoutePoint[]) {
+  if (points.length < 2) return "--";
+  let d = 0;
+  for (let i = 1; i < points.length; i++) d += haversineKm(points[i - 1], points[i]);
+  return `${d.toFixed(d >= 10 ? 1 : 2)} km`;
 }
 
 function formatAverageSpeedKph(points: TripRoutePoint[]) {
-  const speeds = points.filter((point) => typeof point.speed_mps === "number").map((point) => Number(point.speed_mps) * 3.6);
-  if (!speeds.length) {
-    return "--";
-  }
-  const average = speeds.reduce((sum, speed) => sum + speed, 0) / speeds.length;
-  return `${Math.round(average)} km/h`;
+  const speeds = points.filter((p) => typeof p.speed_mps === "number").map((p) => Number(p.speed_mps) * 3.6);
+  if (!speeds.length) return "--";
+  return `${Math.round(speeds.reduce((s, v) => s + v, 0) / speeds.length)} km/h`;
 }
 
+/* ── Styles ── */
+
 const styles = StyleSheet.create({
-  root: {
-    gap: spacing.lg,
-  },
+  root: { gap: spacing.lg },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -704,17 +780,9 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     flexWrap: "wrap",
   },
-  summaryRow: {
-    gap: spacing.lg,
-    alignItems: "center",
-  },
-  summaryRowWide: {
-    flexDirection: "row",
-  },
-  summaryBody: {
-    flex: 1,
-    gap: spacing.md,
-  },
+  summaryRow: { gap: spacing.lg, alignItems: "center" },
+  summaryRowWide: { flexDirection: "row" },
+  summaryBody: { flex: 1, gap: spacing.md },
   eyebrow: {
     fontSize: type.micro,
     fontWeight: "700",
@@ -727,54 +795,21 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontFamily: fontFamily.heading,
   },
-  badgeRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-  },
-  metricsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-  },
-  metricsStack: {
-    flexDirection: "column",
-  },
-  meta: {
-    fontSize: type.body,
-    fontFamily: fontFamily.body,
-    lineHeight: 21,
-  },
-  copy: {
-    fontSize: type.body,
-    fontFamily: fontFamily.body,
-    lineHeight: 22,
-  },
-  reasonRow: {
-    borderRadius: radius.md,
-    borderWidth: 1,
-    padding: spacing.md,
-  },
-  reasonText: {
-    fontSize: type.body,
-    fontFamily: fontFamily.body,
-    lineHeight: 21,
-  },
+  badgeRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  metricsRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  metricsStack: { flexDirection: "column" },
+  meta: { fontSize: type.body, fontFamily: fontFamily.body, lineHeight: 21 },
+  copy: { fontSize: type.body, fontFamily: fontFamily.body, lineHeight: 22 },
+  reasonRow: { borderRadius: radius.md, borderWidth: 1, padding: spacing.md },
+  reasonText: { fontSize: type.body, fontFamily: fontFamily.body, lineHeight: 21 },
   summaryHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
     gap: spacing.md,
   },
-  summaryHeaderLeft: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  summaryTitle: {
-    fontSize: type.body,
-    fontWeight: "800",
-    fontFamily: fontFamily.heading,
-  },
+  summaryHeaderLeft: { flex: 1, gap: spacing.xs },
+  summaryTitle: { fontSize: type.body, fontWeight: "800", fontFamily: fontFamily.heading },
   summaryChevron: {
     fontSize: type.caption,
     fontWeight: "800",
@@ -782,10 +817,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     paddingVertical: spacing.xs,
   },
-  eventsList: {
-    marginTop: spacing.md,
-    gap: spacing.sm,
-  },
+  eventsList: { marginTop: spacing.md, gap: spacing.sm },
   eventRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -795,49 +827,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     padding: spacing.md,
   },
-  eventText: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  eventTitle: {
-    fontSize: type.body,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-  },
-  eventCount: {
-    fontSize: type.body,
-    fontWeight: "400",
-    fontFamily: fontFamily.body,
-  },
-  routeSection: {
-    gap: spacing.md,
-  },
-  routeActions: {
-    flexDirection: "row",
-    justifyContent: "flex-end",
-  },
-  routeActionsStack: {
-    width: "100%",
-  },
-  routeActionButton: {
-    minWidth: 220,
-  },
-  routeMetaRow: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
-  routeMetaText: {
-    fontSize: type.caption,
-    fontFamily: fontFamily.body,
-    lineHeight: 18,
-  },
-  fullscreenMapShell: {
-    flex: 1,
-    padding: spacing.md,
-    gap: spacing.md,
-  },
+  eventTextCol: { flex: 1, gap: spacing.xs },
+  eventTitle: { fontSize: type.body, fontWeight: "700", fontFamily: fontFamily.heading },
+  eventCount: { fontSize: type.body, fontWeight: "400", fontFamily: fontFamily.body },
+  routeSection: { gap: spacing.md },
+  routeActions: { flexDirection: "row", justifyContent: "flex-end" },
+  routeActionsStack: { width: "100%" },
+  routeActionButton: { minWidth: 220 },
+  routeMetaRow: { borderWidth: 1, borderRadius: radius.md, padding: spacing.md, gap: spacing.xs },
+  routeMetaText: { fontSize: type.caption, fontFamily: fontFamily.body, lineHeight: 18 },
+  fullscreenMapShell: { flex: 1, padding: spacing.md, gap: spacing.md },
   fullscreenHeader: {
     borderWidth: 1,
     borderRadius: radius.md,
@@ -847,13 +846,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: spacing.md,
   },
-  fullscreenCopy: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  fullscreenMapCard: {
-    flex: 1,
-  },
+  fullscreenCopy: { flex: 1, gap: spacing.xs },
+  fullscreenMapCard: { flex: 1 },
   closeButton: {
     minHeight: 44,
     minWidth: 92,
@@ -863,30 +857,16 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  closeButtonText: {
-    fontSize: type.body,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-  },
+  closeButtonText: { fontSize: type.body, fontWeight: "700", fontFamily: fontFamily.heading },
   reviewSection: {
     marginTop: spacing.md,
     gap: spacing.md,
     borderTopWidth: 1,
     paddingTop: spacing.md,
   },
-  reviewActions: {
-    flexDirection: "row",
-    gap: spacing.sm,
-    flexWrap: "wrap",
-  },
-  reviewActionButton: {
-    flex: 1,
-    minWidth: 140,
-  },
-  liveCard: {
-    borderWidth: 1,
-    borderColor: "rgba(125, 211, 252, 0.35)",
-  },
+  reviewActions: { flexDirection: "row", gap: spacing.sm, flexWrap: "wrap" },
+  reviewActionButton: { flex: 1, minWidth: 140 },
+  liveCard: { borderWidth: 1, borderColor: "rgba(125, 211, 252, 0.35)" },
   liveHeader: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -894,10 +874,7 @@ const styles = StyleSheet.create({
     gap: spacing.md,
     flexWrap: "wrap",
   },
-  liveHeaderCopy: {
-    flex: 1,
-    gap: spacing.xs,
-  },
+  liveHeaderCopy: { flex: 1, gap: spacing.xs },
   liveVehicleStage: {
     alignItems: "center",
     marginVertical: spacing.sm,
@@ -911,126 +888,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
-  view3dButtonText: {
-    fontSize: type.caption,
-    fontWeight: "800",
-    fontFamily: fontFamily.heading,
-  },
-  admin3dShell: {
-    flex: 1,
-    padding: spacing.md,
-    gap: spacing.md,
-  },
-  admin3dHeader: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-  },
-  admin3dStage: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 420,
-  },
-  liveMapRow: {
-    gap: spacing.lg,
-  },
-  liveMapRowWide: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-  },
-  liveMapPanel: {
-    flex: 1,
-    minWidth: 300,
-    gap: spacing.sm,
-  },
-  liveMapHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-  },
-  liveMapTitle: {
-    fontSize: type.body,
-    fontWeight: "800",
-    fontFamily: fontFamily.heading,
-  },
-  liveMapEmpty: {
-    minHeight: 180,
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    justifyContent: "center",
-  },
-  replayWideRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.lg,
-  },
-  replayMain: {
-    flex: 2,
-    minWidth: 320,
-  },
-  replayMap: {
-    flex: 1,
-    minWidth: 260,
-    gap: spacing.sm,
-  },
-  cardHeaderRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: spacing.md,
-    flexWrap: "wrap",
-  },
-  cardHeaderCopy: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  liveBadges: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-  },
-  liveCounters: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-    marginTop: spacing.md,
-  },
-  liveAlertList: {
-    gap: spacing.sm,
-    marginTop: spacing.md,
-  },
-  liveAlertRow: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  liveAlertDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  liveAlertText: {
-    flex: 1,
-    fontSize: type.caption,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-  },
-  /* Fullscreen 3D replay styles */
-  fs3dShell: {
-    flex: 1,
-    backgroundColor: "#080C14",
-  },
+  view3dButtonText: { fontSize: type.caption, fontWeight: "800", fontFamily: fontFamily.heading },
+  fsShell: { flex: 1 },
   fs3dTopBar: {
     flexDirection: "row",
     alignItems: "center",
@@ -1039,14 +898,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.md,
     borderBottomWidth: 1,
   },
-  fs3dTopBarLeft: {
-    gap: 2,
-  },
-  fs3dTopBarRight: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-  },
+  fs3dTopBarLeft: { gap: 2 },
+  fs3dTopBarRight: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   fs3dCloseBtn: {
     width: 36,
     height: 36,
@@ -1055,20 +908,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  fs3dCloseText: {
-    color: "#E8ECF0",
-    fontSize: 18,
-    fontWeight: "700",
+  fs3dCloseText: { color: "#E8ECF0", fontSize: 18, fontWeight: "700" },
+  fs3dMainStage: {
+    flex: 1,
+    paddingHorizontal: spacing.lg,
+    justifyContent: "center",
   },
   fs3dStage: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-  },
-  fs3dControls: {
-    paddingHorizontal: spacing.lg,
-    paddingBottom: spacing.lg,
-    paddingTop: spacing.sm,
+    minHeight: 420,
   },
   fs3dPipMap: {
     position: "absolute",
@@ -1085,4 +935,100 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
     borderBottomWidth: 1,
   },
+  fs3dPipLabel: {
+    fontSize: 10,
+    fontWeight: "700",
+    color: "#00D4FF",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+  },
+  liveMapRow: { gap: spacing.lg },
+  liveMapRowWide: { flexDirection: "row", alignItems: "flex-start" },
+  liveMapPanel: { flex: 1, minWidth: 300, gap: spacing.sm },
+  liveMapHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  liveMapTitle: { fontSize: type.body, fontWeight: "800", fontFamily: fontFamily.heading },
+  liveMapEmpty: {
+    minHeight: 180,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    justifyContent: "center",
+  },
+  replayWideRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.lg,
+  },
+  replayMain: { flex: 2, minWidth: 320 },
+  replayMap: { flex: 1, minWidth: 260, gap: spacing.sm },
+  replayMapEmpty: {
+    minHeight: 180,
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  cardHeaderRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: spacing.md,
+    flexWrap: "wrap",
+  },
+  cardHeaderCopy: { flex: 1, gap: spacing.xs },
+  liveBadges: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
+  liveCounters: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm, marginTop: spacing.md },
+  liveAlertList: { gap: spacing.sm, marginTop: spacing.md },
+  liveAlertRow: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  liveAlertDot: { width: 8, height: 8, borderRadius: 4 },
+  liveAlertText: {
+    flex: 1,
+    fontSize: type.caption,
+    fontWeight: "700",
+    fontFamily: fontFamily.heading,
+  },
+  /* Trip Info card */
+  tripInfoGrid: { gap: spacing.sm, marginTop: spacing.sm },
+  tripInfoGridWide: { flexDirection: "row", flexWrap: "wrap" },
+  tripInfoItem: { minWidth: 120 },
+  tripInfoLabel: {
+    fontSize: type.micro,
+    fontWeight: "600",
+    fontFamily: fontFamily.heading,
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+  },
+  tripInfoValue: {
+    fontSize: type.body,
+    fontWeight: "600",
+    fontFamily: fontFamily.body,
+    marginTop: 2,
+  },
+  tripInfoBadges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  errorBox: {
+    borderWidth: 1,
+    borderRadius: radius.md,
+    padding: spacing.md,
+    marginTop: spacing.sm,
+  },
+  errorText: { fontSize: type.body, fontFamily: fontFamily.body },
 });
