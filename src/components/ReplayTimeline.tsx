@@ -61,6 +61,7 @@ type Props = {
   interactive?: boolean;
   compact?: boolean;
   onCurrentPoint?: (point: { lat: number; lon: number } | null) => void;
+  onCurrentIndex?: (index: number) => void;
   onToggleFullscreen?: () => void;
 };
 
@@ -75,6 +76,7 @@ export function ReplayTimeline({
   interactive = false,
   compact = false,
   onCurrentPoint,
+  onCurrentIndex,
   onToggleFullscreen,
 }: Props) {
   const colors = useThemeColors();
@@ -134,6 +136,9 @@ export function ReplayTimeline({
   useEffect(() => {
     if (onCurrentPoint) {
       onCurrentPoint(cur && cur.lat != null && cur.lon != null ? { lat: cur.lat, lon: cur.lon } : null);
+    }
+    if (onCurrentIndex) {
+      onCurrentIndex(index);
     }
   }, [index]); // eslint-disable-line react-hooks/exhaustive-deps
 
