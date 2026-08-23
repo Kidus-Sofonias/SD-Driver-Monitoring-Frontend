@@ -221,6 +221,12 @@ function resolveBootstrapApiBaseUrl(storedApiBaseUrl: string | null, defaultApiB
     return normalizedDefault;
   }
 
+  // In dev mode, always use the local default — ignore any stored remote URL
+  // so the app talks to the local backend, not Render.
+  if (__DEV__ && isLocalApiUrl(normalizedDefault)) {
+    return normalizedDefault;
+  }
+
   if (!__DEV__ && !isLocalApiUrl(normalizedDefault)) {
     return normalizedDefault;
   }
