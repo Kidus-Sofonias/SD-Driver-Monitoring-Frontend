@@ -423,19 +423,19 @@ export function TripDetailScreen({ onBack }: Props) {
 
       {/* ─── Fullscreen 3D replay (YouTube-style) ─── */}
       <Modal visible={replay3dOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReplay3dOpen(false)}>
-        <View style={[styles.fsShell, { backgroundColor: "#0E1A2A" }]}>
+        <View style={[styles.fsShell, { backgroundColor: "#B0D4F1" }]}>
           {/* Top bar */}
-          <View style={[styles.fs3dTopBar, { backgroundColor: "rgba(14,26,42,0.9)", borderColor: "rgba(0,212,255,0.15)" }]}>
+          <View style={[styles.fs3dTopBar, { backgroundColor: "rgba(176,212,241,0.92)", borderColor: "rgba(30,144,200,0.3)" }]}>
             <View style={styles.fs3dTopBarLeft}>
-              <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>3D REPLAY</Text>
-              <Text style={[styles.sectionTitle, { color: "#E8ECF0" }]}>
+              <Text style={[styles.eyebrow, { color: "#1A6FAA" }]}>3D REPLAY</Text>
+              <Text style={[styles.sectionTitle, { color: "#0D3B5C" }]}>
                 {`TR-${tripId!.slice(0, 4).toUpperCase()} · ${driverName}`}
               </Text>
             </View>
             <View style={styles.fs3dTopBarRight}>
               {replayPoint ? <StatusPill label="GPS tracked" tone="good" /> : null}
-              <Pressable onPress={() => setReplay3dOpen(false)} style={styles.fs3dCloseBtn}>
-                <Text style={styles.fs3dCloseText}>✕</Text>
+              <Pressable onPress={() => setReplay3dOpen(false)} style={[styles.fs3dCloseBtn, { backgroundColor: "rgba(0,0,0,0.1)" }]}>
+                <Text style={[styles.fs3dCloseText, { color: "#0D3B5C" }]}>✕</Text>
               </Pressable>
             </View>
           </View>
@@ -456,7 +456,7 @@ export function TripDetailScreen({ onBack }: Props) {
           {/* PiP map overlay — bottom-right */}
           {replayPoint && (selectedTripRoute?.points?.length ?? 0) >= 2 ? (
             <View style={styles.fs3dPipMap}>
-              <View style={[styles.fs3dPipHeader, { backgroundColor: "rgba(14,26,42,0.9)", borderColor: "rgba(0,212,255,0.25)" }]}>
+              <View style={[styles.fs3dPipHeader, { backgroundColor: "rgba(176,212,241,0.9)", borderColor: "rgba(30,144,200,0.3)" }]}>
                 <Text style={styles.fs3dPipLabel}>MAP</Text>
               </View>
               <RoutePreview
@@ -938,7 +938,7 @@ const styles = StyleSheet.create({
   fs3dPipLabel: {
     fontSize: 10,
     fontWeight: "700",
-    color: "#00D4FF",
+    color: "#1A6FAA",
     letterSpacing: 0.6,
     textTransform: "uppercase",
   },

@@ -205,25 +205,31 @@ function GlbRoad({ speedMps, paused }: { speedMps?: number | null; paused?: bool
     );
   }
 
-  // Fallback: road with glowing lane lines (perception/LiDAR style, brighter).
+  // Fallback: daytime road with green ground and white lane markings.
   return (
     <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]}>
-        <planeGeometry args={[8, 46]} />
-        <meshStandardMaterial color="#1A2840" roughness={0.85} metalness={0.15} />
+      {/* Green ground */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.006, 0]}>
+        <planeGeometry args={[40, 46]} />
+        <meshStandardMaterial color="#6B8E5A" roughness={0.9} metalness={0.0} />
       </mesh>
-      {/* Glowing lane edges */}
+      {/* Asphalt road */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.003, 0]}>
+        <planeGeometry args={[8, 46]} />
+        <meshStandardMaterial color="#555F68" roughness={0.8} metalness={0.05} />
+      </mesh>
+      {/* White lane edges */}
       {[-3.6, 3.6].map((x) => (
-        <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.002, 0]}>
+        <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.001, 0]}>
           <planeGeometry args={[0.12, 46]} />
-          <meshBasicMaterial color="#00D4FF" transparent opacity={0.6} />
+          <meshBasicMaterial color="#EEEEEE" transparent opacity={0.8} />
         </mesh>
       ))}
-      {/* Scrolling centre dashes — cyan glow */}
+      {/* Scrolling centre dashes — white */}
       {Array.from({ length: 20 }).map((_, i) => (
-        <mesh key={i} position={[0, 0.005, -22.4 + i * 2.4]}>
+        <mesh key={i} position={[0, 0.004, -22.4 + i * 2.4]}>
           <planeGeometry args={[0.16, 1.3]} />
-          <meshBasicMaterial color="#00D4FF" transparent opacity={0.45} />
+          <meshBasicMaterial color="#DDDDDD" transparent opacity={0.7} />
         </mesh>
       ))}
     </group>
@@ -239,7 +245,7 @@ function seededRand(seed: number) {
 // LiDAR/Radar wireframe cityscape — translucent wireframe boxes scrolling
 // alongside the road. Gives a modern autonomous-vehicle perception vibe
 // instead of solid blocky buildings.
-const WIREFRAME_COLORS = ["#00D4FF", "#00E5A0", "#7B61FF", "#FF6B9D", "#00B4D8"];
+const WIREFRAME_COLORS = ["#1E90C8", "#2AAE6A", "#6A5ACD", "#CC6688", "#1AADEE"];
 
 function Cityscape({ speedMps, paused }: { speedMps?: number | null; paused?: boolean }) {
   const offset = useRef(0);
@@ -286,23 +292,23 @@ function Cityscape({ speedMps, paused }: { speedMps?: number | null; paused?: bo
                       color={color}
                       wireframe
                       transparent
-                      opacity={0.35}
+                      opacity={0.25}
                     />
                   </mesh>
                   {/* Solid outline edges for crisp wireframe look */}
                   <lineSegments>
                     <edgesGeometry args={[new THREE.BoxGeometry(w, h, 2.6)]} />
-                    <lineBasicMaterial color={color} transparent opacity={0.7} />
+                    <lineBasicMaterial color={color} transparent opacity={0.8} />
                   </lineSegments>
                   {/* Scanning line effect — horizontal plane sweeping up the building */}
                   <mesh position={[0, -h / 2 + ((Date.now() * 0.001 + seededRand(tile * 100 + b * 50) * 10) % h), 0]}>
                     <planeGeometry args={[w * 1.02, 0.06]} />
-                    <meshBasicMaterial color={color} transparent opacity={0.6} side={THREE.DoubleSide} />
+                    <meshBasicMaterial color={color} transparent opacity={0.5} side={THREE.DoubleSide} />
                   </mesh>
                   {/* Ground footprint glow */}
                   <mesh position={[0, -h / 2 + 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
                     <planeGeometry args={[w + 0.3, 2.9]} />
-                    <meshBasicMaterial color={color} transparent opacity={0.08} />
+                    <meshBasicMaterial color={color} transparent opacity={0.05} />
                   </mesh>
                 </group>
               );
@@ -753,35 +759,36 @@ function Scene(props: Props) {
     <>
       {props.interactive ? <OrbitControls enablePan enableZoom enableRotate target={[0, 0.7, 0]} /> : <CameraRig lateralAccel={props.lateralAccel} />}
       <CameraRig lateralAccel={props.lateralAccel} />
-      {/* Bright LiDAR/Radar perception aesthetic — dark but not nighttime */}
-      <color attach="background" args={["#0E1A2A"]} />
-      <fog attach="fog" args={["#0E1A2A", 18, 50]} />
-      <ambientLight intensity={0.7} />
-      <hemisphereLight args={["#66AADD", "#1A2840", 0.65]} />
-      <directionalLight position={[5, 12, 6]} intensity={2.4} castShadow color="#88BBEE" />
-      <directionalLight position={[-6, 8, -4]} intensity={1.0} color="#5588CC" />
-      <spotLight position={[0, 10, 5]} angle={0.7} penumbra={1} intensity={0.9} color="#6699CC" />
+      {/* Bright daytime sky */}
+      <color attach="background" args={["#B0D4F1"]} />
+      <fog attach="fog" args={["#C8E2F8", 30, 65]} />
+      {/* Daytime lighting — strong sun from above-right */}
+      <ambientLight intensity={0.85} />
+      <hemisphereLight args={["#87CEEB", "#6B8E5A", 0.6]} />
+      <directionalLight position={[5, 15, 8]} intensity={3.2} castShadow color="#FFFDE8" />
+      <directionalLight position={[-6, 10, -4]} intensity={1.2} color="#E0EEFF" />
+      <spotLight position={[0, 14, 6]} angle={0.65} penumbra={1} intensity={1.2} color="#FFFEF5" />
       {/* Warm fill from above for the vehicle body */}
-      <pointLight position={[0, 4, 2]} intensity={0.5} color="#AABBDD" distance={12} />
+      <pointLight position={[0, 5, 3]} intensity={0.8} color="#FFF8E8" distance={15} />
       {/* Subtle rim light from below for the vehicle undercarriage glow */}
-      <pointLight position={[0, -0.5, 2]} intensity={0.25} color="#00D4FF" distance={8} />
+      <pointLight position={[0, -0.5, 2]} intensity={0.2} color="#00D4FF" distance={8} />
 
       <CarModel {...props} />
 
       {props.showHud ? (
         <>
           <Cityscape speedMps={props.speedMps} paused={props.paused} />
-          <ContactShadows position={[0, 0.001, 0]} opacity={0.3} scale={6.5} blur={2.4} far={2} resolution={256} color="#3388BB" />
+          <ContactShadows position={[0, 0.001, 0]} opacity={0.25} scale={6.5} blur={2.4} far={2} resolution={256} color="#446688" />
           <Grid
             position={[0, 0, 0]}
             args={[16, 16]}
             cellSize={0.5}
             cellThickness={0.4}
-            cellColor="#1E4060"
+            cellColor="#2A6090"
             sectionSize={2.5}
             sectionThickness={0.8}
-            sectionColor="#00D4FF"
-            fadeDistance={22}
+            sectionColor="#1AADEE"
+            fadeDistance={25}
             fadeStrength={1.4}
             infiniteGrid
           />
@@ -802,7 +809,7 @@ export function Vehicle3DView(props: Props) {
         gl={{ antialias: true, alpha: true, preserveDrawingBuffer: true }}
         onCreated={({ gl }) => {
           gl.toneMapping = THREE.ACESFilmicToneMapping;
-          gl.toneMappingExposure = 1.55;
+          gl.toneMappingExposure = 1.75;
         }}
         camera={{ fov: 36, position: [0, 2.6, 7.5], near: 0.1, far: 80 }}
         style={{ width, height }}
