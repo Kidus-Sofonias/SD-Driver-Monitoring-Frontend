@@ -8,7 +8,7 @@ import type { DrivingEvent, TripSample } from "../types/api";
 import { Vehicle3DView } from "./Vehicle3DView";
 
 /**
- * ReplayTimeline — synchronized trip replay with a polished, dashboard-grade UI.
+ * ReplayTimeline — synchronized trip replay (Phase 7 polish).
  *
  * Scrubs the raw sensor timeline of a trip with the 3D vehicle, a speed/
  * accel readout and event markers on one track: play / pause, tap-to-seek,
@@ -61,72 +61,6 @@ function formatElapsed(ms: number) {
 
 const SEEK_STEP_SECONDS = 10;
 const ARROW_STEP_SECONDS = 5;
-
-/** Mini speed waveform: one thin bar per sample, height ∝ speed. */
-function SpeedWaveform({
-  samples,
-  fraction,
-  currentColor,
-  dimColor,
-}: {
-  samples: TripSample[];
-  fraction: number;
-  currentColor: string;
-  dimColor: string;
-}) {
-  const maxSpeed = useMemo(() => {
-    let m = 1;
-    for (const s of samples) {
-      if (s.speed_mps != null && s.speed_mps > m) m = s.speed_mps;
-    }
-    return m;
-  }, [samples]);
-
-  // Downsample to at most 120 bars for performance
-  const step = Math.max(1, Math.ceil(samples.length / 120));
-  const bars: number[] = [];
-  for (let i = 0; i < samples.length; i += step) {
-    const s = samples[i];
-    bars.push(s.speed_mps != null ? s.speed_mps / maxSpeed : 0);
-  }
-
-  return (
-    <View style={waveformStyles.row}>
-      {bars.map((h, i) => {
-        const barFraction = i / Math.max(1, bars.length - 1);
-        const isPast = barFraction <= fraction;
-        return (
-          <View
-            key={i}
-            style={[
-              waveformStyles.bar,
-              {
-                height: Math.max(2, h * 32),
-                backgroundColor: isPast ? currentColor : dimColor,
-                opacity: isPast ? 0.9 : 0.3,
-              },
-            ]}
-          />
-        );
-      })}
-    </View>
-  );
-}
-
-const waveformStyles = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    alignItems: "flex-end",
-    height: 34,
-    gap: 1,
-    overflow: "hidden",
-  },
-  bar: {
-    flex: 1,
-    minWidth: 1,
-    borderRadius: 1,
-  },
-});
 
 export function ReplayTimeline({
   samples,
@@ -365,55 +299,41 @@ export function ReplayTimeline({
 
   const elapsedMs = current ? new Date(current.ts).getTime() - timelineStart : 0;
   const fraction = samples.length > 1 ? index / (samples.length - 1) : 0;
-  const isCritical = currentEvent?.event_type === "emergency_brake" || currentEvent?.event_type === "severe_overspeed";
 
   return (
     <View style={styles.root}>
-      {/* Vehicle + speed readout */}
       {showVehicle ? (
-        <View style={styles.vehicleSection}>
-          <View style={styles.vehicleWrap}>
-            <Vehicle3DView
-              category={category}
-              speedMps={current?.speed_mps ?? null}
-              longitudinalAccel={motion.longitudinal}
-              lateralAccel={motion.lateral}
-              verticalAccel={motion.vertical}
-              criticalStamp={criticalStampRef.current}
-              width={vehicleWidth}
-              showHud
-              paused={!playing}
-              interactive={interactive}
-            />
-          </View>
-          <View style={styles.readoutRow}>
-            <View style={styles.readoutMain}>
-              <Text style={[styles.speedValue, { color: colors.heading }]}>{speedKmh ?? "--"}</Text>
-              <Text style={[styles.speedUnit, { color: colors.muted }]}>km/h</Text>
-            </View>
-            <View style={styles.readoutDivider} />
-            <View style={styles.readoutMetrics}>
-              <View style={styles.metricPair}>
-                <Text style={[styles.metricValue, { color: colors.text }]}>{motion.longitudinal.toFixed(1)}</Text>
-                <Text style={[styles.metricLabel, { color: colors.muted }]}>LONG m/s²</Text>
-              </View>
-              <View style={styles.metricPair}>
-                <Text style={[styles.metricValue, { color: colors.text }]}>{motion.lateral.toFixed(1)}</Text>
-                <Text style={[styles.metricLabel, { color: colors.muted }]}>LAT m/s²</Text>
-              </View>
-            </View>
+        <View style={styles.vehicleRow}>
+          <Vehicle3DView
+            category={category}
+            speedMps={current?.speed_mps ?? null}
+            longitudinalAccel={motion.longitudinal}
+            lateralAccel={motion.lateral}
+            verticalAccel={motion.vertical}
+            criticalStamp={criticalStampRef.current}
+            width={vehicleWidth}
+            showHud
+            paused={!playing}
+            interactive={interactive}
+          />
+          <View style={styles.readout}>
+            <Text style={[styles.readoutValue, { color: colors.heading }]}>{speedKmh ?? "--"}</Text>
+            <Text style={[styles.readoutLabel, { color: colors.muted }]}>{t("kmh")}</Text>
+            <Text style={[styles.readoutMeta, { color: colors.muted }]}>
+              {motion.longitudinal.toFixed(1)} m/s²
+            </Text>
+            <Text style={[styles.readoutMeta, { color: colors.muted }]}>
+              {motion.lateral.toFixed(1)} m/s² lat
+            </Text>
           </View>
         </View>
       ) : null}
 
-      {/* Speed waveform + scrubber track */}
-      <View style={[styles.trackSection, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-        <SpeedWaveform
-          samples={samples}
-          fraction={fraction}
-          currentColor={colors.accentStrong}
-          dimColor={colors.line}
-        />
+      {/* Scrubber */}
+      <View
+        style={[styles.trackWrap, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+        onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
+      >
         <Pressable
           style={styles.trackPress}
           onPress={(event) => {
@@ -421,13 +341,9 @@ export function ReplayTimeline({
               seekToFraction(event.nativeEvent.locationX / trackWidth);
             }
           }}
-          onLayout={(event) => setTrackWidth(event.nativeEvent.layout.width)}
         >
-          {/* Track background */}
-          <View style={[styles.trackBg, { backgroundColor: colors.line }]} />
-          {/* Filled portion */}
           <View style={[styles.trackFill, { backgroundColor: colors.accentStrong, width: `${fraction * 100}%` }]} />
-          {/* Event tick marks */}
+          {/* Event markers */}
           {markers.map((marker, i) => {
             const critical = marker.event.event_type === "emergency_brake" || marker.event.event_type === "severe_overspeed";
             return (
@@ -444,108 +360,85 @@ export function ReplayTimeline({
                   indexRef.current = marker.nearest;
                   setIndex(marker.nearest);
                 }}
-                hitSlop={10}
+                hitSlop={8}
               />
             );
           })}
-          {/* Playhead */}
+          {/* Thumb */}
           <View
             style={[
-              styles.playhead,
-              {
-                left: `${Math.max(0, Math.min(100, fraction * 100))}%`,
-                backgroundColor: colors.accentStrong,
-              },
+              styles.thumb,
+              { backgroundColor: colors.accentStrong, left: `${Math.max(0, Math.min(100, fraction * 100))}%` },
             ]}
           />
         </Pressable>
-        {/* Time labels */}
-        <View style={styles.timeRow}>
-          <Text style={[styles.timeText, { color: colors.heading }]}>{formatElapsed(elapsedMs)}</Text>
-          <Text style={[styles.timeSep, { color: colors.muted }]}>/</Text>
-          <Text style={[styles.timeText, { color: colors.muted }]}>{formatElapsed(Math.max(0, timelineEnd - timelineStart))}</Text>
-        </View>
       </View>
 
-      {/* Transport controls */}
-      <View style={styles.controlsRow}>
+      {/* Transport controls — YouTube-style: restart, -10s, play/pause, +10s, end */}
+      <View style={styles.controls}>
         <Pressable
           onPress={() => {
             indexRef.current = 0;
             setIndex(0);
             setPlaying(false);
           }}
-          style={[styles.controlBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+          style={[styles.transportButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
           accessibilityRole="button"
-          accessibilityLabel="Restart"
         >
-          <Text style={[styles.controlIcon, { color: colors.muted }]}>{"|"}</Text>
-          <Text style={[styles.controlIcon, { color: colors.muted }]}>{"<"}</Text>
+          <Text style={[styles.transportLabel, { color: colors.muted }]}>⏮</Text>
         </Pressable>
-
         <Pressable
           onPress={() => seekBySeconds(-SEEK_STEP_SECONDS)}
-          style={[styles.controlBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+          style={[styles.transportButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
           accessibilityRole="button"
-          accessibilityLabel="Rewind 10 seconds"
         >
-          <Text style={[styles.controlIcon, { color: colors.muted }]}>{"<<"}</Text>
+          <Text style={[styles.transportLabel, { color: colors.muted }]}>⏪ 10s</Text>
         </Pressable>
-
         <Pressable
           onPress={togglePlay}
-          style={[
-            styles.playBtn,
-            {
-              backgroundColor: isCritical ? colors.highRisk : colors.accentStrong,
-            },
-          ]}
+          style={[styles.playButton, { backgroundColor: colors.accentStrong }]}
           accessibilityRole="button"
-          accessibilityLabel={playing ? "Pause" : "Play"}
         >
-          <Text style={styles.playIcon}>{playing ? "||" : "\u25B6"}</Text>
+          <Text style={[styles.playIcon, { color: "#08111C" }]}>{playing ? "❚❚" : "▶"}</Text>
+          <Text style={[styles.playLabel, { color: "#08111C" }]}>{playing ? t("pause") : t("play")}</Text>
         </Pressable>
-
         <Pressable
           onPress={() => seekBySeconds(SEEK_STEP_SECONDS)}
-          style={[styles.controlBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+          style={[styles.transportButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
           accessibilityRole="button"
-          accessibilityLabel="Forward 10 seconds"
         >
-          <Text style={[styles.controlIcon, { color: colors.muted }]}>{">>"}</Text>
+          <Text style={[styles.transportLabel, { color: colors.muted }]}>10s ⏩</Text>
         </Pressable>
-
         <Pressable
           onPress={() => {
             indexRef.current = samples.length - 1;
             setIndex(samples.length - 1);
             setPlaying(false);
           }}
-          style={[styles.controlBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+          style={[styles.transportButton, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
           accessibilityRole="button"
-          accessibilityLabel="Go to end"
         >
-          <Text style={[styles.controlIcon, { color: colors.muted }]}>{">"}</Text>
-          <Text style={[styles.controlIcon, { color: colors.muted }]}>{"|"}</Text>
+          <Text style={[styles.transportLabel, { color: colors.muted }]}>⏭</Text>
         </Pressable>
+        <View style={styles.timeWrap}>
+          <Text style={[styles.timeText, { color: colors.heading }]}>{formatElapsed(elapsedMs)}</Text>
+          <Text style={[styles.timeLabel, { color: colors.muted }]}>
+            / {formatElapsed(Math.max(0, timelineEnd - timelineStart))}
+          </Text>
+        </View>
       </View>
+      {/* Keyboard hints */}
+      <Text style={[styles.kbdHint, { color: colors.muted }]}>
+        Space/K play · J/L ±10s · ←/→ ±5s · Home/End · 0-9 jump
+      </Text>
 
-      {/* Event indicator */}
       {currentEvent ? (
-        <View
-          style={[
-            styles.eventIndicator,
-            {
-              backgroundColor: isCritical ? "rgba(232,124,124,0.12)" : "rgba(255,183,128,0.12)",
-              borderColor: isCritical ? colors.highRisk : colors.caution,
-            },
-          ]}
-        >
-          <View style={[styles.eventPip, { backgroundColor: isCritical ? colors.highRisk : colors.caution }]} />
-          <Text style={[styles.eventName, { color: colors.heading }]} numberOfLines={1}>
+        <View style={[styles.eventBanner, { backgroundColor: colors.panelRaised, borderColor: currentEvent.event_type === "emergency_brake" ? colors.highRisk : colors.line }]}>
+          <View style={[styles.eventDot, { backgroundColor: currentEvent.event_type === "emergency_brake" ? colors.highRisk : colors.caution }]} />
+          <Text style={[styles.eventText, { color: colors.heading }]} numberOfLines={1}>
             {currentEvent.event_type.replace(/_/g, " ")}
           </Text>
-          <Text style={[styles.eventValue, { color: isCritical ? colors.highRisk : colors.caution }]}>
+          <Text style={[styles.eventMeta, { color: colors.muted }]}>
             {Math.abs(currentEvent.value).toFixed(1)}
           </Text>
         </View>
@@ -558,185 +451,149 @@ const styles = StyleSheet.create({
   root: {
     gap: spacing.md,
   },
-  vehicleSection: {
-    gap: spacing.sm,
-  },
-  vehicleWrap: {
-    borderRadius: radius.md,
-    overflow: "hidden",
-  },
-  readoutRow: {
+  vehicleRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.md,
-    paddingHorizontal: spacing.xs,
   },
-  readoutMain: {
-    flexDirection: "row",
-    alignItems: "baseline",
-    gap: spacing.xs,
+  readout: {
+    flex: 1,
+    gap: 2,
   },
-  speedValue: {
-    fontSize: 40,
-    fontWeight: "800",
+  readoutValue: {
+    fontSize: 44,
+    fontWeight: "900",
     fontFamily: fontFamily.display,
-    letterSpacing: -1.5,
-    lineHeight: 44,
+    letterSpacing: -1,
+    lineHeight: 48,
   },
-  speedUnit: {
+  readoutLabel: {
     fontSize: type.caption,
-    fontWeight: "600",
+    fontWeight: "700",
     fontFamily: fontFamily.heading,
     letterSpacing: 0.5,
     textTransform: "uppercase",
-    opacity: 0.7,
   },
-  readoutDivider: {
-    width: 1,
-    height: 28,
-    opacity: 0.2,
+  readoutMeta: {
+    fontSize: type.caption,
+    fontFamily: fontFamily.body,
   },
-  readoutMetrics: {
-    flexDirection: "row",
-    gap: spacing.lg,
-  },
-  metricPair: {
-    gap: 1,
-  },
-  metricValue: {
-    fontSize: type.body,
-    fontWeight: "700",
-    fontFamily: fontFamily.display,
-    letterSpacing: -0.3,
-  },
-  metricLabel: {
-    fontSize: type.micro,
-    fontWeight: "600",
-    fontFamily: fontFamily.heading,
-    letterSpacing: 0.6,
-    textTransform: "uppercase",
-  },
-  trackSection: {
+  trackWrap: {
     borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.sm,
-    gap: spacing.xs,
+    borderRadius: radius.pill,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: spacing.xs,
   },
   trackPress: {
-    height: 28,
+    height: 26,
     justifyContent: "center",
     position: "relative",
-  },
-  trackBg: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    height: 3,
-    borderRadius: 2,
-    top: "50%",
-    marginTop: -1.5,
   },
   trackFill: {
     position: "absolute",
     left: 0,
-    height: 3,
+    height: 4,
     borderRadius: 2,
-    top: "50%",
-    marginTop: -1.5,
   },
   eventTick: {
     position: "absolute",
-    width: 3,
-    height: 16,
-    borderRadius: 1.5,
-    top: "50%",
-    marginTop: -8,
+    width: 4,
+    height: 14,
+    borderRadius: 2,
   },
-  playhead: {
+  thumb: {
     position: "absolute",
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    marginLeft: -6,
-    top: "50%",
-    marginTop: -6,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    marginLeft: -7,
     borderWidth: 2,
+    borderColor: "#0A1522",
   },
-  timeRow: {
+  controls: {
     flexDirection: "row",
-    alignItems: "baseline",
-    gap: 4,
-    paddingHorizontal: spacing.xs,
+    alignItems: "center",
+    gap: spacing.sm,
   },
-  timeText: {
+  transportButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    borderWidth: 1,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  playButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    borderRadius: radius.pill,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.sm,
+  },
+  playIcon: {
+    fontSize: type.body,
+    fontWeight: "900",
+  },
+  playLabel: {
+    fontSize: type.caption,
+    fontWeight: "800",
+    fontFamily: fontFamily.heading,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+  transportLabel: {
     fontSize: type.caption,
     fontWeight: "700",
-    fontFamily: fontFamily.display,
-    letterSpacing: 0.3,
+    fontFamily: fontFamily.heading,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
   },
-  timeSep: {
+  kbdHint: {
+    fontSize: type.caption,
+    fontFamily: fontFamily.body,
+    opacity: 0.75,
+  },
+  timeWrap: {
+    flex: 1,
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    alignItems: "baseline",
+    gap: spacing.xs,
+  },
+  timeText: {
+    fontSize: type.body,
+    fontWeight: "800",
+    fontFamily: fontFamily.display,
+  },
+  timeLabel: {
     fontSize: type.caption,
     fontFamily: fontFamily.body,
   },
-  controlsRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: spacing.sm,
-  },
-  controlBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    flexDirection: "row",
-    gap: 1,
-  },
-  controlIcon: {
-    fontSize: 11,
-    fontWeight: "800",
-    fontFamily: fontFamily.heading,
-    lineHeight: 14,
-  },
-  playBtn: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  playIcon: {
-    fontSize: 18,
-    fontWeight: "900",
-    color: "#08111C",
-    lineHeight: 22,
-    marginLeft: 2,
-  },
-  eventIndicator: {
+  eventBanner: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
     borderWidth: 1,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm - 2,
+    paddingVertical: spacing.sm,
   },
-  eventPip: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+  eventDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
-  eventName: {
+  eventText: {
     flex: 1,
-    fontSize: type.body - 1,
-    fontWeight: "600",
+    fontSize: type.body,
+    fontWeight: "700",
     fontFamily: fontFamily.heading,
     textTransform: "capitalize",
   },
-  eventValue: {
-    fontSize: type.body,
+  eventMeta: {
+    fontSize: type.section,
     fontWeight: "800",
     fontFamily: fontFamily.display,
   },

@@ -138,6 +138,7 @@ export type TripDetail = Trip & {
   decision_source?: string | null;
   raw_deleted?: boolean | null;
   already_processed?: boolean | null;
+  ml_blend_weight?: number | null;
   reasons: string[];
   events: DrivingEvent[];
   breakdown: Record<string, unknown>;
@@ -150,6 +151,7 @@ export type FinalizeTrip = {
   score: number | null;
   risk_level?: string | null;
   risk_probability?: number | null;
+  ml_blend_weight?: number | null;
   confidence?: number | null;
   confidence_band?: string | null;
   confidence_display?: string | null;
@@ -173,6 +175,7 @@ export type ReviewDashboardItem = {
   score?: number | null;
   risk_level?: string | null;
   risk_probability?: number | null;
+  ml_blend_weight?: number | null;
   confidence?: number | null;
   confidence_band?: string | null;
   confidence_display?: string | null;
@@ -196,9 +199,11 @@ export type ReviewTrip = {
   trip_id: string;
   driver_user_id?: string | null;
   driver_email?: string | null;
+  status?: string | null;
   score?: number | null;
   risk_level?: string | null;
   risk_probability?: number | null;
+  ml_blend_weight?: number | null;
   confidence?: number | null;
   confidence_band?: string | null;
   confidence_display?: string | null;
@@ -238,7 +243,7 @@ export type TripRoute = {
 
 export type SensorSample = {
   timestamp: string;
-  speed: number;
+  speed: number | null;
   lat: number;
   lon: number;
   accuracy_m: number;
@@ -249,6 +254,8 @@ export type SensorSample = {
   gx: number;
   gy: number;
   gz: number;
+  /** True while the phone is being handled (picked up / adjusted). */
+  phone_handling?: boolean;
 };
 
 export type TripSample = {
@@ -266,7 +273,185 @@ export type TripSampleCount = {
   count: number;
 };
 
+export type AdminLiveTrip = {
+  trip_id: string;
+  driver_user_id: string;
+  driver_email: string | null;
+  vehicle_category?: string | null;
+  started_at: string | null;
+  elapsed_s: number;
+  latest: {
+    ts: string | null;
+    speed_mps: number | null;
+    lat: number | null;
+    lon: number | null;
+    accuracy_m: number | null;
+    accel_mag_mps2: number | null;
+    longitudinal_accel_mps2: number | null;
+    lateral_accel_mps2: number | null;
+    vertical_accel_mps2: number | null;
+  };
+  samples_uploaded: number;
+  event_counts: Record<string, number>;
+  event_total: number;
+  live_score: {
+    score: number;
+    risk_level: "low" | "medium" | "high";
+    penalties: Record<string, number>;
+    density_penalty: number;
+    provisional: boolean;
+    scoring_version: string;
+  };
+  connection_status: "live" | "stale" | "disconnected";
+  last_sample_age_s: number | null;
+};
+
+export type TripTelemetry = {
+  trip_id: string;
+  status: string;
+  vehicle_category?: string | null;
+  started_at: string | null;
+  elapsed_s: number;
+  samples_uploaded: number;
+  latest: {
+    ts: string | null;
+    speed_mps: number | null;
+    lat: number | null;
+    lon: number | null;
+    accuracy_m: number | null;
+    accel_mag_mps2: number | null;
+    longitudinal_accel_mps2: number | null;
+    lateral_accel_mps2: number | null;
+    vertical_accel_mps2: number | null;
+  };
+  live_score: {
+    score: number;
+    risk_level: "low" | "medium" | "high";
+    penalties: Record<string, number>;
+    density_penalty: number;
+    provisional: boolean;
+    scoring_version: string;
+  };
+  event_counts: Record<string, number>;
+  event_total: number;
+  recent_alerts: LiveAlertMessage[];
+};
+
+export type TripSample = {
+  ts: string;
+  speed_mps: number | null;
+  lat: number | null;
+  lon: number | null;
+  accuracy_m: number | null;
+  ax: number | null;
+  ay: number | null;
+  az: number | null;
+  gz: number | null;
+};
+
+export type TripSamples = {
+  trip_id: string;
+  count: number;
+  samples: TripSample[];
+};
+
+export type WeatherCurrent = {
+  ts: string | null;
+  temp_c: number | null;
+  apparent_temp_c: number | null;
+  humidity_pct: number | null;
+  precip_mm: number | null;
+  wind_kph: number | null;
+  weather_code: number | null;
+  weather_label: string | null;
+  is_day: number | null;
+};
+
+export type WeatherForecastDay = {
+  date: string;
+  code: number | null;
+  t_max_c: number | null;
+  t_min_c: number | null;
+  precip_prob_pct: number | null;
+};
+
+export type WeatherPayload = {
+  lat: number;
+  lon: number;
+  source: string;
+  timezone: string | null;
+  cached: boolean;
+  stale: boolean;
+  current: WeatherCurrent;
+  forecast: WeatherForecastDay[];
+};
+
+export type LiveAlertEvent = {
+  event_type: string;
+  value: number;
+  occurred_at?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+};
+
+export type AccidentSignals = {
+  strong_impact: boolean;
+  speed_collapse: boolean;
+  no_movement: boolean;
+  repeated_impacts: boolean;
+};
+
+export type LiveAlertMessage = {
+  type: "connected" | "event_alert" | "accident_alert" | "ping";
+  trip_id?: string | null;
+  event?: LiveAlertEvent | null;
+  sent_at?: string | null;
+  // accident_alert fields
+  occurred_at?: string | null;
+  lat?: number | null;
+  lon?: number | null;
+  confidence?: number | null;
+  max_accel_mps2?: number | null;
+  speed_at_impact_mps?: number | null;
+  signals?: AccidentSignals | null;
+};
+
 export type Session = {
   user: User;
   token: TokenData;
+};
+
+export type VehicleCategoryOption = {
+  key: string;
+  label: string;
+  mass_kg: string;
+};
+
+export type VehicleProfile = {
+  id: string;
+  user_id: string;
+  category: string;
+  make_model?: string | null;
+  size_class?: string | null;
+  drive_type?: string | null;
+  transmission?: string | null;
+  phone_placement?: string | null;
+  load_level?: string | null;
+  road_context?: string | null;
+  mass_kg?: number | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  thresholds: Record<string, number>;
+};
+
+export type VehicleProfileInput = {
+  category: string;
+  make_model?: string | null;
+  size_class?: string | null;
+  drive_type?: string | null;
+  transmission?: string | null;
+  phone_placement?: string | null;
+  load_level?: string | null;
+  road_context?: string | null;
+  mass_kg?: number | null;
 };

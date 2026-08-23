@@ -2,7 +2,9 @@
 
 Expo + React Native mobile frontend for the Safe Driving backend.
 
-## Product surface
+> **Documentation:** full project docs live in `../docs/` (architecture, mobile app, 3D visualization, API reference, and an AI-agent guide). See `../docs/README.md` for the index.
+
+## What is included
 
 - Email/password auth
 - Driver dashboard
@@ -11,27 +13,6 @@ Expo + React Native mobile frontend for the Safe Driving backend.
 - Review dashboard and trip review details
 - Configurable backend URL
 - Mock sensor burst generator that matches the backend sample payload shape
-- Vehicle-aware onboarding and 3D vehicle/replay views
-- Admin fleet dashboard, review workflow, driver insights, and Partner Access
-
-## Documentation map
-
-- [Project documentation](../docs/README.md) — architecture, API, database, ML, realtime, and deployment
-- [Mobile app guide](../docs/MOBILE_APP.md) — screen map, sensors, replay, i18n, theme, and configuration
-- [3D visualization](../docs/3D_VISUALIZATION.md) — vehicle models, animation, and replay behavior
-- [Phone handling](../docs/PHONE_HANDLING.md) — distraction detection and sensor suppression
-- [Backend README](../backend/README.md) — API setup and company integration contract
-
-## Project layout
-
-```text
-src/screens/       Driver, admin, replay, review, and onboarding screens
-src/components/    Shared UI, 3D vehicle, maps, motion, and timeline components
-src/lib/            API client, storage, upload queue, formatting, and route helpers
-src/state/          Authenticated app state and session lifecycle
-src/i18n/           English, Amharic, and Oromo dictionaries
-assets/             Mobile icon, adaptive icon, and bundled vehicle models
-```
 
 ## Backend URL
 
@@ -221,3 +202,25 @@ where /R "%LOCALAPPDATA%\Android\Sdk" adb.exe
 - The next step for production is replacing the mock burst generator with live GPS / accelerometer / gyroscope collection using Expo sensor and location packages.
 - API requests now timeout after a short period so startup does not hang indefinitely when backend is unreachable.
 - For physical devices, prefer tunnel mode if LAN mode keeps failing to download the JavaScript bundle.
+
+
+
+set "ADB=%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe"
+taskkill /F /IM adb.exe
+"%ADB%" start-server
+"%ADB%" devices
+
+set "ADB=%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe"
+"%ADB%" devices
+"%ADB%" reverse tcp:8081 tcp:8081
+"%ADB%" reverse tcp:19000 tcp:19000
+"%ADB%" reverse tcp:19001 tcp:19001
+"%ADB%" reverse tcp:8000 tcp:8000
+"%ADB%" reverse --list
+
+cd /d "D:\AI and Python\Safe-driving\backend"
+conda activate safe-driving-backend
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+
+cd /d "D:\AI and Python\Safe-driving\mobile-app"
+npm.cmd exec expo start -- --localhost --clear

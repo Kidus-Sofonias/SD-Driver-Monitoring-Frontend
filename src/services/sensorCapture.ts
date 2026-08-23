@@ -2,6 +2,8 @@ import * as Location from "expo-location";
 import { Accelerometer, Gyroscope, type AccelerometerMeasurement, type GyroscopeMeasurement } from "expo-sensors";
 import { Platform } from "react-native";
 
+import { PhoneHandlingDetector, type PhonePlacement } from "./phoneHandling";
+
 import { SAMPLE_BURST_SECONDS, SAMPLE_BURST_SIZE, SENSOR_GPS_INTERVAL_MS, SENSOR_MOTION_INTERVAL_MS, SENSOR_DISTANCE_INTERVAL_M } from "../config/constants";
 import type { SensorSample } from "../types/api";
 import { saveSensorBuffer, loadSensorBuffer, clearSensorBuffer } from "../lib/storage";
@@ -13,7 +15,15 @@ export type SensorCaptureSnapshot = {
   collecting: boolean;
   bufferedCount: number;
   lastSampleAt: string | null;
+  /** True while the phone appears to be handled (picked up / adjusted). */
+  handlingActive: boolean;
 };
+
+// Demo-mode phone-handling cadence: every NTH demo burst is a simulated
+// "driver grabs the phone" window so the warning + suppression path is
+// demonstrable in the browser. Real handling detection uses the IMU; the
+// demo just marks the window with the same flag the live detector sets.
+let demoHandlingCountdownBursts = 26;
 
 type Removable = {
   remove: () => void;
@@ -28,6 +38,11 @@ type RoutePoint = {
 type DemoTripProfile = "safe" | "normal" | "risky";
 type DemoScenario = {
   route: RoutePoint[];
+  /** Correlated speed noise (m/s): real GPS speed noise is slowly varying,
+   * not independent white noise — an independent ±0.8/1.5 m/s wobble per
+   * sample made adjacent samples differ by up to 3 m/s, which the detector
+   * correctly read as harsh accelerations/emergency brakes. */
+  speedNoiseMps?: number;
   profile: DemoTripProfile;
   progress: number;
 };
@@ -304,26 +319,81 @@ function advanceProgress(progress: number, profile: DemoTripProfile) {
   return Math.min(0.995, progress + randomBetween(baseStep * 0.8, baseStep * 1.25));
 }
 
-function generateMockSensorBurstForScenario(scenario: DemoScenario): {
+function advanceSpeedNoise(noise: number, profile: DemoTripProfile) {
+  // Random walk with a small per-step step (<= 0.25 m/s) and a profile-sized
+  // ceiling, so speed noise looks like real GPS drift instead of white noise.
+  const cap = profile === "risky" ? 1.2 : profile === "normal" ? 0.9 : 0.6;
+  const next = noise + wobble(0, 0.25);
+  return Math.max(-cap, Math.min(cap, next));
+}
+
+export function generateMockSensorBurstForScenario(
+  scenario: DemoScenario,
+  anchorMs: number | null = null,
+  blendFromSpeedMps: number | null = null
+): {
   samples: SensorSample[];
   nextScenario: DemoScenario;
+  endMs: number;
 } {
-  const now = Date.now();
+  // Monotonic clock fix: bursts previously backdated timestamps to
+  // `now - duration`, so bursts generated at irregular real-time intervals
+  // OVERLAPPED in time and interleaved samples from different scenario
+  // progress states. The live detector then saw phantom ±9 m/s speed jumps
+  // between interleaved samples and stormed emergency-brake events. Each burst
+  // now continues from the previous burst's end timestamp (or the supplied
+  // anchor), producing one smooth continuous timeline per collector session.
+  //
+  // blendFromSpeedMps: when a scenario rolls over (route finished), the new
+  // scenario starts at a different speed. Blending across the whole burst (and
+  // bounding per-sample dv) avoids a hard speed discontinuity that would
+  // otherwise read as a phantom emergency brake.
+  const now = anchorMs ?? Date.now();
   const durationSeconds = randomBetween(SAMPLE_BURST_SECONDS * 0.8, SAMPLE_BURST_SECONDS * 1.35);
   const stepMs = Math.max(250, Math.round((durationSeconds * 1000) / Math.max(1, SAMPLE_BURST_SIZE - 1)));
-  const start = now - durationSeconds * 1000;
+  const start = now;
   const { route, profile } = scenario;
   let progressCursor = scenario.progress;
+  let speedNoise = scenario.speedNoiseMps ?? 0;
 
+  // Simulated phone-handling window: the first half of this burst is a
+  // "driver grabbed the phone" blip (jolt + rotation + flag) so the browser
+  // demo exercises the same suppression/warning path real IMU handling uses.
+  const isHandlingBurst = demoHandlingCountdownBursts === 0;
+  const handlingSamples = isHandlingBurst ? Math.max(3, Math.round(SAMPLE_BURST_SIZE * 0.45)) : 0;
+
+  let previousSpeed: number | null = null;
   const samples = Array.from({ length: SAMPLE_BURST_SIZE }, (_, index) => {
     progressCursor = advanceProgress(progressCursor, profile);
+    speedNoise = advanceSpeedNoise(speedNoise, profile);
     const point = interpolateRoutePoint(route, progressCursor);
     const jitter = applyLaneJitter(route, progressCursor, profile);
-    const speed = Math.max(2.0, wobble(demoSpeedMps(progressCursor, profile), profile === "risky" ? 1.5 : 0.8));
+    let speed = Math.max(2.0, demoSpeedMps(progressCursor, profile) + speedNoise);
+    if (blendFromSpeedMps !== null) {
+      // Exponential blend across the whole burst: converge from the previous
+      // scenario's last speed toward this scenario's natural speed, so the
+      // rollover reads as smooth acceleration, not a cliff.
+      const blend = 1 - Math.exp(-index / 6);
+      speed = speed * blend + blendFromSpeedMps * (1 - blend);
+    }
+    if (previousSpeed !== null) {
+      // Bound per-sample dv (~1.6 m/s ≈ 4.3 m/s^2 at the ~370ms demo cadence,
+      // just under the emergency-brake threshold). Real maneuvers are bounded
+      // by physics anyway; this only trims rollover/launch artifacts.
+      speed = Math.max(previousSpeed - 1.6, Math.min(previousSpeed + 1.6, speed));
+    }
+    previousSpeed = speed;
     const motion = tripMotionNoise(speed, profile);
 
     // Simulate variable altitude with road undulations
     const alt = demoAltitudeMeters(point.altitude, progressCursor, profile);
+
+    // Handling blip: replace the IMU with a pickup signature (a sharp
+    // multi-axis jolt + a rotation burst) and flag the window so the backend
+    // excludes it from event detection and the 3D settles instead of lurching.
+    const handling = index < handlingSamples;
+    const jolt = handling ? 3.4 + (index % 2) * 0.9 : 0;
+    const spin = handling ? 4.8 + (index % 2) * 1.2 : 0;
 
     return {
       timestamp: new Date(start + index * stepMs).toISOString(),
@@ -332,14 +402,17 @@ function generateMockSensorBurstForScenario(scenario: DemoScenario): {
       lon: point.lon + jitter.lonOffset,
       accuracy_m: demoAccuracyMeters(progressCursor, profile),
       altitude_m: alt,
-      ax: motion.ax,
-      ay: motion.ay,
-      az: motion.az,
-      gx: motion.gx,
-      gy: motion.gy,
-      gz: motion.gz,
+      ax: handling ? jolt : motion.ax,
+      ay: handling ? jolt * 0.8 : motion.ay,
+      az: handling ? 9.81 + jolt * 0.4 : motion.az,
+      gx: handling ? spin : motion.gx,
+      gy: handling ? spin * 0.7 : motion.gy,
+      gz: handling ? spin * 0.9 : motion.gz,
+      phone_handling: handling ? true : undefined,
     };
   });
+
+  demoHandlingCountdownBursts = isHandlingBurst ? 40 : demoHandlingCountdownBursts - 1;
 
   return {
     samples,
@@ -347,12 +420,14 @@ function generateMockSensorBurstForScenario(scenario: DemoScenario): {
       route,
       profile,
       progress: progressCursor,
+      speedNoiseMps: speedNoise,
     },
+    endMs: start + SAMPLE_BURST_SIZE * stepMs,
   };
 }
 
 export function generateMockSensorBurst(): SensorSample[] {
-  return generateMockSensorBurstForScenario(createDemoScenario()).samples;
+  return generateMockSensorBurstForScenario(createDemoScenario(), Date.now()).samples;
 }
 
 export class PhoneSensorCollector {
@@ -366,8 +441,17 @@ export class PhoneSensorCollector {
   private accelerometerSubscription: Removable | null = null;
   private gyroscopeSubscription: Removable | null = null;
   private demoScenario: DemoScenario | null = null;
+  // Monotonic clock for demo bursts: each burst continues from the previous
+  // burst's end so timestamps never overlap/interleave (phantom-dv fix).
+  private demoClockMs: number | null = null;
+  // Last demo speed, used to blend scenario rollovers so a fresh scenario
+  // cannot produce a phantom speed jump (phantom emergency-brake fix).
+  private lastDemoSpeedMps: number | null = null;
   // Track sample sequence for GPS timestamp interpolation
   private sampleSequence = 0;
+  private handlingDetector = new PhoneHandlingDetector();
+  private handlingActive = false;
+  private handlingActiveUntil = 0;
 
   snapshot(): SensorCaptureSnapshot {
     return {
@@ -375,7 +459,13 @@ export class PhoneSensorCollector {
       collecting: this.collecting,
       bufferedCount: this.samples.length,
       lastSampleAt: this.lastSampleAt,
+      handlingActive: Date.now() < this.handlingActiveUntil && this.handlingActive,
     };
+  }
+
+  /** Tune phone-handling detection for where the phone is kept while driving. */
+  setPhonePlacement(placement: string | null | undefined): void {
+    this.handlingDetector.setPhonePlacement(placement as PhonePlacement | null | undefined);
   }
 
   async start(): Promise<SensorCaptureSnapshot> {
@@ -396,6 +486,10 @@ export class PhoneSensorCollector {
     } catch {
       // Ignore buffer load errors
     }
+    // Continue the demo clock from the last buffered sample so a resumed
+    // session appends AFTER persisted samples instead of interleaving.
+    const lastTs = this.lastSampleAt ? Date.parse(this.lastSampleAt) : NaN;
+    this.demoClockMs = Number.isFinite(lastTs) ? lastTs : Date.now();
 
     if (Platform.OS === "web") {
       this.mode = "demo";
@@ -459,9 +553,33 @@ export class PhoneSensorCollector {
           const timestamp = new Date(location.timestamp).toISOString();
           this.sampleSequence += 1;
 
+          // Phone-handling detection: jolts/orientation shifts/rotation bursts
+          // while driving mean the phone (not the car) moved — flag the sample
+          // so the backend never turns a pickup into a phantom braking event.
+          const handling = this.handlingDetector.update(
+            {
+              ax: this.lastAccelerometer?.x ?? 0,
+              ay: this.lastAccelerometer?.y ?? 0,
+              az: this.lastAccelerometer?.z ?? 0,
+              gx: this.lastGyroscope?.x ?? 0,
+              gy: this.lastGyroscope?.y ?? 0,
+              gz: this.lastGyroscope?.z ?? 0,
+            },
+            Date.now()
+          );
+          if (handling) {
+            this.handlingActive = true;
+            this.handlingActiveUntil = Date.now() + 4000;
+          } else if (Date.now() > this.handlingActiveUntil) {
+            this.handlingActive = false;
+          }
+
           this.samples.push({
             timestamp,
-            speed: coords.speed ?? 0,
+            // CRIT-3 fix: when GPS reports no speed (coords.speed can be null on
+            // many devices), send null instead of fabricating 0 m/s. A fake 0
+            // made the backend detect a false hard-brake event (e.g. 50->0->50).
+            speed: coords.speed ?? null,
             lat: coords.latitude,
             lon: coords.longitude,
             accuracy_m: coords.accuracy ?? 0,
@@ -472,6 +590,7 @@ export class PhoneSensorCollector {
             gx: this.lastGyroscope?.x ?? 0,
             gy: this.lastGyroscope?.y ?? 0,
             gz: this.lastGyroscope?.z ?? 0,
+            phone_handling: handling ? true : undefined,
           });
 
           this.lastSampleAt = timestamp;
@@ -510,9 +629,22 @@ export class PhoneSensorCollector {
       if (!this.demoScenario || this.demoScenario.progress >= 0.995) {
         this.demoScenario = createDemoScenario();
       }
-      const { samples: demoSamples, nextScenario } = generateMockSensorBurstForScenario(this.demoScenario);
+      const { samples: demoSamples, nextScenario, endMs } = generateMockSensorBurstForScenario(
+        this.demoScenario,
+        this.demoClockMs,
+        this.lastDemoSpeedMps
+      );
       this.demoScenario = nextScenario;
+      this.demoClockMs = endMs;
+      this.lastDemoSpeedMps = demoSamples[demoSamples.length - 1]?.speed ?? this.lastDemoSpeedMps;
       this.lastSampleAt = demoSamples[demoSamples.length - 1]?.timestamp ?? this.lastSampleAt;
+      // Surface the same handling warning the live IMU path does: if this demo
+      // burst was a simulated "driver grabbed the phone" window, light the
+      // warning flag so the banner shows in browser demos too.
+      if (demoSamples.some((s) => s.phone_handling)) {
+        this.handlingActive = true;
+        this.handlingActiveUntil = Date.now() + 4000;
+      }
       return demoSamples;
     }
 
@@ -544,6 +676,9 @@ export class PhoneSensorCollector {
     this.mode = "idle";
     this.demoScenario = null;
     this.sampleSequence = 0;
+    this.handlingDetector.reset();
+    this.handlingActive = false;
+    this.handlingActiveUntil = 0;
     return this.snapshot();
   }
 

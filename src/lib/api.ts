@@ -16,18 +16,32 @@ import type {
   TripSampleCount,
   Trip,
   User,
-  PartnerKeyCreateInput,
+  LiveAlertMessage,
+  WeatherPayload,
+  TripTelemetry,
+  TripSamples,
+  AdminLiveTrip,
+  VehicleCategoryOption,
+  VehicleProfile,
+  VehicleProfileInput
+  , PartnerKeyCreateInput,
   PartnerKeyCreateResponse,
   PartnerKeySummary,
   OrganizationSummary
 } from "../types/api";
 
 type RequestOptions = {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   token?: string;
   baseUrl?: string;
   timeoutMs?: number;
+  /**
+   * Skip the multi-candidate base-URL fallback and try only the configured
+   * URL. Used for high-frequency uploads on flaky connections (rural areas)
+   * where probing every candidate would block the queue for minutes.
+   */
+  singleCandidate?: boolean;
   extraHeaders?: Record<string, string>;
 };
 
@@ -110,8 +124,8 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const { method = "GET", body, token, baseUrl = DEFAULT_API_BASE_URL, timeoutMs = REQUEST_TIMEOUT_MS, extraHeaders } = options;
-  const candidateBaseUrls = getCandidateBaseUrls(baseUrl);
+  const { method = "GET", body, token, baseUrl = DEFAULT_API_BASE_URL, timeoutMs = REQUEST_TIMEOUT_MS, singleCandidate = false, extraHeaders } = options;
+  const candidateBaseUrls = singleCandidate ? [getCandidateBaseUrls(baseUrl)[0]] : getCandidateBaseUrls(baseUrl);
   const headers = {
     "Content-Type": "application/json",
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -154,11 +168,22 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
     try {
       const errorData = rawError ? JSON.parse(rawError) : null;
-      message =
-        (typeof errorData?.detail === "string" && errorData.detail) ||
-        (typeof errorData?.message_key === "string" && errorData.message_key) ||
-        rawError ||
-        fallback;
+      // Backend returns custom ErrorResponse: { ok: false, error: { message_key, details }, request_id }
+      // FastAPI's HTTPException: { detail: string | object }
+      const nestedError = errorData?.error;
+      if (typeof errorData?.detail === "string") {
+        message = errorData.detail;
+      } else if (typeof nestedError?.message_key === "string") {
+        message = nestedError.details
+          ? `${nestedError.message_key} — ${JSON.stringify(nestedError.details)}`
+          : nestedError.message_key;
+      } else if (typeof errorData?.detail === "object" && errorData.detail !== null) {
+        message = errorData.detail.message || JSON.stringify(errorData.detail);
+      } else if (errorData?.request_id) {
+        message = `Server error (${errorData.request_id.slice(0, 8)}…)`;
+      } else {
+        message = rawError || fallback;
+      }
     } catch {
       message = rawError || fallback;
     }
@@ -214,13 +239,37 @@ export async function listTrips(baseUrl: string, token: string) {
   return request<Trip[]>("/trips", { token, baseUrl });
 }
 
-export async function startTrip(baseUrl: string, token: string) {
-  return request<Trip>("/trips/start", { method: "POST", token, baseUrl });
+export async function startTrip(baseUrl: string, token: string, vehicleProfileId?: string) {
+  return request<Trip>("/trips/start", {
+    method: "POST",
+    token,
+    baseUrl,
+    body: vehicleProfileId ? { vehicle_profile_id: vehicleProfileId } : undefined
+  });
+}
+
+export async function getVehicleProfile(baseUrl: string, token: string) {
+  return request<VehicleProfile>("/users/me/vehicle", { token, baseUrl });
+}
+
+export async function saveVehicleProfile(baseUrl: string, token: string, input: VehicleProfileInput) {
+  return request<VehicleProfile>("/users/me/vehicle", {
+    method: "PUT",
+    token,
+    baseUrl,
+    body: input
+  });
+}
+
+export async function getVehicleOptions(baseUrl: string, token: string) {
+  return request<VehicleCategoryOption[]>("/users/me/vehicle/options", { token, baseUrl });
 }
 
 export async function endTrip(baseUrl: string, token: string, tripId: string) {
   return request<Trip>(`/trips/${tripId}/end`, { method: "POST", token, baseUrl });
 }
+
+export const UPLOAD_TIMEOUT_MS = 12000;
 
 export async function uploadSamples(
   baseUrl: string,
@@ -232,7 +281,11 @@ export async function uploadSamples(
     method: "POST",
     body: { samples },
     token,
-    baseUrl
+    baseUrl,
+    // Fast-fail on rural connections: a short timeout plus a single candidate
+    // lets the outbox retry quickly instead of blocking on slow probes.
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+    singleCandidate: true
   });
 }
 
@@ -247,6 +300,22 @@ export async function getTripSampleCount(baseUrl: string, token: string, tripId:
   return request<TripSampleCount>(`/trips/${tripId}/samples/count`, {
     token,
     baseUrl
+  });
+}
+
+export async function getWeather(baseUrl: string, token: string, lat: number, lon: number) {
+  return request<WeatherPayload>(`/weather?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`, {
+    token,
+    baseUrl,
+    timeoutMs: 12000
+  });
+}
+
+export async function getTripTelemetry(baseUrl: string, token: string, tripId: string) {
+  return request<TripTelemetry>(`/trips/${tripId}/telemetry`, {
+    token,
+    baseUrl,
+    timeoutMs: 12000
   });
 }
 
@@ -305,6 +374,21 @@ export async function listAllTrips(baseUrl: string, token: string) {
   return request<Trip[]>("/admin/trips", { token, baseUrl });
 }
 
+export async function getAdminLiveTrips(baseUrl: string, token: string) {
+  return request<AdminLiveTrip[]>("/admin/trips/live", { token, baseUrl, timeoutMs: 12000 });
+}
+
+export async function getAdminTripTelemetry(baseUrl: string, token: string, tripId: string) {
+  return request<TripTelemetry>(`/admin/trips/${tripId}/telemetry`, { token, baseUrl });
+}
+
+export async function getTripSamples(baseUrl: string, token: string, tripId: string) {
+  return request<TripSamples>(`/trips/${tripId}/samples`, { token, baseUrl });
+}
+
+export async function getAdminTripSamples(baseUrl: string, token: string, tripId: string) {
+  return request<TripSamples>(`/admin/trips/${tripId}/samples`, { token, baseUrl });
+}
 
 export async function getAdminTripRoute(baseUrl: string, token: string, tripId: string) {
   return request<TripRoute>(`/admin/trips/${tripId}/route`, { token, baseUrl });
@@ -349,7 +433,11 @@ export async function deleteAdminDriver(baseUrl: string, token: string, driverId
   });
 }
 
-export async function createPartnerKey(baseUrl: string, token: string, input: PartnerKeyCreateInput) {
+export async function createPartnerKey(
+  baseUrl: string,
+  token: string,
+  input: PartnerKeyCreateInput
+) {
   return request<PartnerKeyCreateResponse>("/admin/partner-keys", {
     method: "POST",
     token,
@@ -377,5 +465,75 @@ export async function listOrganizations(
 }
 
 export async function revokePartnerKey(baseUrl: string, token: string, apiKeyId: string) {
-  return request<void>(`/admin/partner-keys/${apiKeyId}`, { method: "DELETE", token, baseUrl });
+  return request<void>(`/admin/partner-keys/${apiKeyId}`, {
+    method: "DELETE",
+    token,
+    baseUrl
+  });
+}
+
+export async function getPartnerDrivers(baseUrl: string, apiKey: string, limit = 100, offset = 0) {
+  return request<AdminDriver[]>(`/partner/drivers?limit=${limit}&offset=${offset}`, {
+    baseUrl,
+    extraHeaders: { "X-API-Key": apiKey }
+  });
+}
+
+/**
+ * Convert an http(s) API base URL into the equivalent ws(s) alert-stream URL.
+ */
+function toAlertSocketUrl(baseUrl: string, token: string) {
+  const normalized = normalizeBaseUrl(baseUrl);
+  const wsScheme = normalized.startsWith("https") ? "wss" : "ws";
+  return `${wsScheme}://${normalized.replace(/^https?:\/\//, "").replace(/\/+$/, "")}/ws/alerts?token=${encodeURIComponent(token)}`;
+}
+
+export type AlertSocketHandle = {
+  close: () => void;
+  readyState: () => number;
+};
+
+export function openAlertSocket(
+  baseUrl: string,
+  token: string,
+  onMessage: (message: LiveAlertMessage) => void,
+  onOpen?: () => void,
+  onClose?: () => void
+): AlertSocketHandle {
+  let socket: WebSocket | null = null;
+  try {
+    socket = new WebSocket(toAlertSocketUrl(baseUrl, token));
+  } catch {
+    // Invalid URL — surface a closed socket so callers can retry.
+    return { close: () => undefined, readyState: () => 3 };
+  }
+
+  socket.onopen = () => {
+    onOpen?.();
+  };
+  socket.onmessage = (event) => {
+    try {
+      const data = JSON.parse(String((event as { data: string }).data)) as LiveAlertMessage;
+      onMessage(data);
+    } catch {
+      // Ignore malformed frames.
+    }
+  };
+  socket.onclose = () => {
+    onClose?.();
+  };
+  socket.onerror = () => {
+    // onclose fires after onerror in RN; nothing else needed here.
+  };
+
+  return {
+    close: () => {
+      try {
+        socket?.close();
+      } catch {
+        // already closed
+      }
+    },
+    readyState: () => socket?.readyState ?? 3
+  };
 }

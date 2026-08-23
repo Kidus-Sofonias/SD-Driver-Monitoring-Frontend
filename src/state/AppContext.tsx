@@ -1,4 +1,5 @@
 import React, { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { AppState as RNAppState } from "react-native";
 
 import { DEFAULT_API_BASE_URL, normalizeApiBaseUrl, normalizeConfiguredApiBaseUrl } from "../config/constants";
 import type { LanguageMode } from "../i18n";
@@ -16,8 +17,30 @@ import {
   saveSession,
   saveThemeMode
 } from "../lib/storage";
-import { createPhoneSensorCollector, generateMockSensorBurst, type SensorCaptureMode } from "../services/sensorCapture";
-import type { AdminDriver, DriverInsights, FinalizeTrip, ReviewDashboardItem, ReviewTrip, Session, Trip, TripDetail, TripRoute, TripSample } from "../types/api";
+import { createPhoneSensorCollector, type SensorCaptureMode } from "../services/sensorCapture";
+import {
+  clearTripQueue,
+  dequeueSamples,
+  enqueueSamples,
+  listQueuedTripIds,
+  peekSamples,
+  queueDepth,
+  clearAllQueued
+} from "../lib/uploadQueue";
+import type {
+  AdminDriver,
+  DriverInsights,
+  FinalizeTrip,
+  LiveAlertMessage,
+  ReviewDashboardItem,
+  ReviewTrip,
+  Session,
+  Trip,
+  TripDetail,
+  TripRoute,
+  VehicleProfile,
+  VehicleProfileInput
+} from "../types/api";
 
 type AppState = {
   booting: boolean;
@@ -33,7 +56,6 @@ type AppState = {
   selectedReview: ReviewTrip | null;
   selectedTripDetail: TripDetail | null;
   selectedTripRoute: TripRoute | null;
-  selectedTripSamples: TripSample[];
   allTrips: Trip[];
   adminDrivers: AdminDriver[];
   selectedAdminDriver: AdminDriver | null;
@@ -41,12 +63,22 @@ type AppState = {
   selectedAdminDriverInsights: DriverInsights | null;
   healthLabel: string;
   captureMode: SensorCaptureMode;
+  /** True while the phone is being handled — the driver should put it down. */
+  phoneHandlingActive: boolean;
   bufferedSampleCount: number;
+  /** Samples sitting in the durable outbox (drained but not yet on the server). */
+  persistedQueuedCount: number;
+  /** Samples dropped from the outbox because it hit its cap (oldest-first). */
+  queueDroppedCount: number;
   uploadedBurstCount: number;
   lastUploadAt: string | null;
   dismissedPendingTripIds: string[];
+  liveAlerts: Array<{ id: string; message: LiveAlertMessage }>;
   themeMode: "light" | "dark";
   languageMode: LanguageMode;
+  /** Phase 3: the driver's vehicle profile (null = not set yet). */
+  vehicleProfile: VehicleProfile | null;
+  vehicleProfileLoading: boolean;
 };
 
 type AppContextValue = AppState & {
@@ -71,6 +103,8 @@ type AppContextValue = AppState & {
   clearSelectedAdminDriver: () => void;
   setThemeMode: (mode: "light" | "dark") => Promise<void>;
   setLanguageMode: (mode: LanguageMode) => Promise<void>;
+  saveVehicleProfile: (input: VehicleProfileInput) => Promise<void>;
+  dismissLiveAlert: (id: string) => void;
   clearError: () => void;
 };
 
@@ -79,6 +113,19 @@ const EMPTY_TRIP_FINALIZE_MESSAGE = "Not enough samples collected. Trip can't be
 const COLLECTOR_SNAPSHOT_INTERVAL_MS = 1000;
 const AUTO_UPLOAD_INTERVAL_MS = 4000;
 const AUTO_UPLOAD_MIN_BUFFERED_SAMPLES = 4;
+const UPLOAD_BACKOFF_INITIAL_MS = 4000;
+const UPLOAD_BACKOFF_MAX_MS = 120000;
+const UPLOAD_BATCH_MAX = 200;
+const UPLOAD_FAILURE_ERROR_THRESHOLD = 2;
+const ALERT_SOCKET_RECONNECT_MS = 6000;
+const LIVE_ALERT_DISPLAY_MS = 6000;
+const LIVE_ALERT_MAX = 4;
+// Alert spam cap (Phase 9 polish): the same event type repeating within the
+// dedupe window is suppressed, and the total alert rate is capped per minute.
+// Accident alerts always pass — they are never spam.
+const ALERT_DEDUPE_WINDOW_MS = 20000;
+const ALERT_RATE_MAX_PER_MIN = 8;
+const ALERT_RATE_WINDOW_MS = 60000;
 
 function pickPendingFinalizeTrip(trips: Trip[], dismissedPendingTripIds: string[]) {
   return (
@@ -186,6 +233,8 @@ export function AppProvider({ children }: PropsWithChildren) {
   const collectorRef = useRef(createPhoneSensorCollector());
   const autoUploadInFlightRef = useRef(false);
   const lastAutoUploadAttemptAtRef = useRef(0);
+  const consecutiveUploadFailuresRef = useRef(0);
+  const nextUploadRetryAtRef = useRef(0);
   const [state, setState] = useState<AppState>({
     booting: true,
     busy: false,
@@ -200,7 +249,6 @@ export function AppProvider({ children }: PropsWithChildren) {
     selectedReview: null,
     selectedTripDetail: null,
     selectedTripRoute: null,
-    selectedTripSamples: [],
     allTrips: [],
     adminDrivers: [],
     selectedAdminDriver: null,
@@ -208,18 +256,44 @@ export function AppProvider({ children }: PropsWithChildren) {
     selectedAdminDriverInsights: null,
     healthLabel: "Backend not checked",
     captureMode: "idle",
+    phoneHandlingActive: false,
     bufferedSampleCount: 0,
+    persistedQueuedCount: 0,
+    queueDroppedCount: 0,
     uploadedBurstCount: 0,
     lastUploadAt: null,
     dismissedPendingTripIds: [],
+    liveAlerts: [],
     themeMode: "dark",
-    languageMode: "en"
+    languageMode: "en",
+    vehicleProfile: null,
+    vehicleProfileLoading: true
   });
   const stateRef = useRef(state);
+  const alertSocketRef = useRef<ReturnType<typeof api.openAlertSocket> | null>(null);
+  const alertReconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const alertDismissTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const liveAlertSeqRef = useRef(0);
+  const lastAlertAtByTypeRef = useRef<Map<string, number>>(new Map());
+  const alertRateWindowRef = useRef<number[]>([]);
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  // Clean up any pending alert dismiss timers and the alert socket on unmount.
+  useEffect(() => {
+    return () => {
+      if (alertReconnectTimerRef.current) {
+        clearTimeout(alertReconnectTimerRef.current);
+        alertReconnectTimerRef.current = null;
+      }
+      alertSocketRef.current?.close();
+      alertSocketRef.current = null;
+      alertDismissTimersRef.current.forEach((timer) => clearTimeout(timer));
+      alertDismissTimersRef.current.clear();
+    };
+  }, []);
 
   function dismissPendingTrip(tripId: string) {
     setState((current) => {
@@ -241,55 +315,79 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   useEffect(() => {
     void bootstrap();
-  }, []);
+  }, []);      // Lightweight interval: only do minimal work when no trip is active.
+      // Heavier upload logic only fires when an active trip exists.
+      useEffect(() => {
+        let tickCount = 0;
+        const timer = setInterval(() => {
+          const current = stateRef.current;
 
-  // Lightweight interval: only do minimal work when no trip is active.
-  // Heavier upload logic only fires when an active trip exists.
-  useEffect(() => {
-    let tickCount = 0;
-    const timer = setInterval(() => {
-      const current = stateRef.current;
-
-      // No session at all — skip everything
-      if (!current.session) {
-        return;
-      }
-
-      tickCount++;
-
-      if (!current.activeTrip) {
-        // Only check snapshot every 3 ticks to reduce load
-        if (tickCount % 3 !== 0) {
-          return;
-        }
-        const snapshot = collectorRef.current.snapshot();
-        setState((prev) => {
-          if (prev.captureMode === snapshot.mode && prev.bufferedSampleCount === snapshot.bufferedCount) {
-            return prev;
+          // No session at all — skip everything
+          if (!current.session) {
+            return;
           }
-          return { ...prev, captureMode: snapshot.mode, bufferedSampleCount: snapshot.bufferedCount };
-        });
+
+          tickCount++;
+
+          if (!current.activeTrip) {
+            // Only check snapshot every 3 ticks to reduce load
+            if (tickCount % 3 !== 0) {
+              return;
+            }
+            const snapshot = collectorRef.current.snapshot();
+            setState((prev) => {
+              if (
+                prev.captureMode === snapshot.mode &&
+                prev.bufferedSampleCount === snapshot.bufferedCount &&
+                prev.phoneHandlingActive === snapshot.handlingActive
+              ) {
+                return prev;
+              }
+              return {
+                ...prev,
+                captureMode: snapshot.mode,
+                bufferedSampleCount: snapshot.bufferedCount,
+                phoneHandlingActive: snapshot.handlingActive,
+              };
+            });
+            return;
+          }
+
+          if (autoUploadInFlightRef.current) {
+            return;
+          }
+
+          const snapshot = collectorRef.current.snapshot();
+
+          setState((current) => {
+            if (
+              current.captureMode === snapshot.mode &&
+              current.bufferedSampleCount === snapshot.bufferedCount &&
+              current.phoneHandlingActive === snapshot.handlingActive
+            ) {
+              return current;
+            }
+            return {
+              ...current,
+              captureMode: snapshot.mode,
+              bufferedSampleCount: snapshot.bufferedCount,
+              phoneHandlingActive: snapshot.handlingActive,
+            };
+          });
+
+          // Keep the durable-outbox count in sync with reality a few times a
+          // minute even when no upload attempt fires.
+          if (tickCount % 5 === 0) {
+            void refreshPersistedQueueCounts(current.activeTrip.id);
+          }
+
+          const now = Date.now();
+
+      // Respect upload backoff: if we've been failing, don't retry until cooldown expires
+      if (now < nextUploadRetryAtRef.current) {
         return;
       }
 
-      if (autoUploadInFlightRef.current) {
-        return;
-      }
-
-      const snapshot = collectorRef.current.snapshot();
-
-      setState((current) => {
-        if (current.captureMode === snapshot.mode && current.bufferedSampleCount === snapshot.bufferedCount) {
-          return current;
-        }
-        return {
-          ...current,
-          captureMode: snapshot.mode,
-          bufferedSampleCount: snapshot.bufferedCount,
-        };
-      });
-
-      const now = Date.now();
       const shouldUpload =
         snapshot.bufferedCount >= AUTO_UPLOAD_MIN_BUFFERED_SAMPLES ||
         now - lastAutoUploadAttemptAtRef.current >= AUTO_UPLOAD_INTERVAL_MS;
@@ -304,6 +402,134 @@ export function AppProvider({ children }: PropsWithChildren) {
 
     return () => clearInterval(timer);
   }, []);
+
+  // Phase 5: live driver alerts over WebSocket. The socket is only open while
+  // a session exists AND a trip is actively in progress; it reconnects with a
+  // backoff if the connection drops mid-trip.
+  useEffect(() => {
+    const current = stateRef.current;
+    const token = current.session?.token.access_token;
+    const trip = current.activeTrip;
+    // Drivers connect while their trip is active; admins keep the socket open
+    // at all times to receive the fleet-wide alert stream (Phase 7).
+    const isAdmin = Boolean(current.session?.user.is_admin);
+    const shouldConnect = Boolean(token) && (isAdmin || (Boolean(trip) && trip?.status === "active"));
+
+    function closeSocket() {
+      if (alertReconnectTimerRef.current) {
+        clearTimeout(alertReconnectTimerRef.current);
+        alertReconnectTimerRef.current = null;
+      }
+      alertSocketRef.current?.close();
+      alertSocketRef.current = null;
+    }
+
+    if (!shouldConnect) {
+      closeSocket();
+      return () => closeSocket();
+    }
+
+    const baseUrl = current.apiBaseUrl;
+    const accessToken = token as string;
+    let disposed = false;
+
+    function open() {
+      if (disposed) {
+        return;
+      }
+      closeSocket();
+      const handle = api.openAlertSocket(
+        baseUrl,
+        accessToken,
+        (message) => {
+          if (message.type !== "event_alert" && message.type !== "accident_alert") {
+            return;
+          }
+          if (message.type === "event_alert" && !message.event) {
+            return;
+          }
+          const now = Date.now();
+          // Accident alerts are always critical — never rate-limited.
+          if (message.type === "event_alert") {
+            const eventType = message.event!.event_type || "hard_brake";
+            const lastAt = lastAlertAtByTypeRef.current.get(eventType) ?? 0;
+            if (now - lastAt < ALERT_DEDUPE_WINDOW_MS) {
+              return; // repeated same-type event inside the cooldown window
+            }
+            // Rolling per-minute rate cap (prune stale timestamps first).
+            alertRateWindowRef.current = alertRateWindowRef.current.filter((ts) => now - ts < ALERT_RATE_WINDOW_MS);
+            if (alertRateWindowRef.current.length >= ALERT_RATE_MAX_PER_MIN) {
+              return;
+            }
+            lastAlertAtByTypeRef.current.set(eventType, now);
+            alertRateWindowRef.current.push(now);
+          }
+          const seq = ++liveAlertSeqRef.current;
+          const id = `${Date.now()}-${seq}`;
+          setState((prev) => ({
+            ...prev,
+            liveAlerts: [{ id, message }, ...prev.liveAlerts].slice(0, LIVE_ALERT_MAX)
+          }));
+          const timer = setTimeout(() => dismissLiveAlert(id), LIVE_ALERT_DISPLAY_MS);
+          alertDismissTimersRef.current.set(id, timer);
+        },
+        undefined,
+        () => {
+          // onClose: if we should still be connected, retry with a backoff.
+          if (disposed) {
+            return;
+          }
+          const stillActive =
+            stateRef.current.session?.user.is_admin || stateRef.current.activeTrip?.status === "active";
+          if (stillActive && !alertReconnectTimerRef.current) {
+            alertReconnectTimerRef.current = setTimeout(() => {
+              alertReconnectTimerRef.current = null;
+              open();
+            }, ALERT_SOCKET_RECONNECT_MS);
+          }
+        }
+      );
+      alertSocketRef.current = handle;
+    }
+
+    open();
+    return () => {
+      disposed = true;
+      closeSocket();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.session?.token.access_token, state.session?.user.is_admin, state.activeTrip?.id, state.activeTrip?.status]);
+
+  // Remote-area resilience: when the app returns to the foreground mid-trip,
+  // flush the outbox immediately instead of waiting for the next tick (the
+  // backoff gate still applies so we don't hammer a still-dead link).
+  useEffect(() => {
+    const subscription = RNAppState.addEventListener("change", (nextState) => {
+      if (nextState !== "active") {
+        return;
+      }
+      const current = stateRef.current;
+      if (!current.session || !current.activeTrip || autoUploadInFlightRef.current) {
+        return;
+      }
+      if (Date.now() >= nextUploadRetryAtRef.current) {
+        void uploadPendingSamples({ background: true, suppressEmptyError: true });
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  function dismissLiveAlert(id: string) {
+    const timer = alertDismissTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      alertDismissTimersRef.current.delete(id);
+    }
+    setState((prev) => ({
+      ...prev,
+      liveAlerts: prev.liveAlerts.filter((item) => item.id !== id)
+    }));
+  }
 
   async function hydrateRemoteState(apiBaseUrl: string, initialSession: Session | null) {
     const initialToken = initialSession?.token.access_token || null;
@@ -324,9 +550,22 @@ export function AppProvider({ children }: PropsWithChildren) {
     if (nextSession) {
       try {
         await api.me(apiBaseUrl, nextSession);
-      } catch {
-        nextSession = null;
-        await saveSession(null);
+      } catch (error) {
+        const message = getErrorMessage(error).toLowerCase();
+        const authFailure =
+          message.includes("401") ||
+          message.includes("auth.") ||
+          message.includes("unauthorized") ||
+          message.includes("missing_token") ||
+          message.includes("invalid_token") ||
+          message.includes("expired_token");
+        if (authFailure) {
+          // The token itself is rejected — the session is genuinely dead.
+          nextSession = null;
+          await saveSession(null);
+        }
+        // Transient network failure (timeout, unreachable backend): keep the
+        // session — a momentary blip must not log the driver out mid-trip.
       }
     }
 
@@ -473,6 +712,19 @@ export function AppProvider({ children }: PropsWithChildren) {
         lastUploadAt: uploadedBurstCount > 0 ? current.lastUploadAt : null
       };
     });
+
+    // Phase 3: refresh the driver's vehicle profile (admins don't drive).
+    if (!session.user.is_admin) {
+      try {
+        const vehicleProfile = await api.getVehicleProfile(apiBaseUrl, session.token.access_token);
+        collectorRef.current.setPhonePlacement(vehicleProfile?.phone_placement);
+        setState((current) => ({ ...current, vehicleProfile, vehicleProfileLoading: false }));
+      } catch {
+        setState((current) => ({ ...current, vehicleProfile: null, vehicleProfileLoading: false }));
+      }
+    } else {
+      setState((current) => ({ ...current, vehicleProfile: null, vehicleProfileLoading: false }));
+    }
   }
 
   async function runBusy<T>(task: () => Promise<T>) {
@@ -516,6 +768,8 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   async function signOut() {
     await collectorRef.current.stop();
+    // Never let queued samples cross accounts.
+    await clearAllQueued();
     await saveSession(null);
     setState((current) => ({
       ...current,
@@ -529,15 +783,20 @@ export function AppProvider({ children }: PropsWithChildren) {
       selectedReview: null,
       selectedTripDetail: null,
       selectedTripRoute: null,
-      selectedTripSamples: [],
       adminDrivers: [],
       selectedAdminDriver: null,
       selectedAdminDriverTrips: [],
       selectedAdminDriverInsights: null,
       captureMode: "idle",
+      phoneHandlingActive: false,
       bufferedSampleCount: 0,
+      persistedQueuedCount: 0,
+      queueDroppedCount: 0,
       uploadedBurstCount: 0,
-      lastUploadAt: null
+      lastUploadAt: null,
+      liveAlerts: [],
+      vehicleProfile: null,
+      vehicleProfileLoading: true
     }));
   }
 
@@ -555,6 +814,21 @@ export function AppProvider({ children }: PropsWithChildren) {
   async function setLanguageMode(mode: LanguageMode) {
     await saveLanguageMode(mode);
     setState((current) => ({ ...current, languageMode: mode }));
+  }
+
+  async function saveVehicleProfile(input: VehicleProfileInput) {
+    if (!state.session || state.session.user.is_admin) {
+      return;
+    }
+    await runBusy(async () => {
+      const vehicleProfile = await api.saveVehicleProfile(
+        state.apiBaseUrl,
+        state.session!.token.access_token,
+        input
+      );
+      collectorRef.current.setPhonePlacement(vehicleProfile?.phone_placement);
+      setState((current) => ({ ...current, vehicleProfile, vehicleProfileLoading: false }));
+    });
   }
 
   async function refreshAll() {
@@ -584,23 +858,31 @@ export function AppProvider({ children }: PropsWithChildren) {
         // Clear any stale sensor buffer from a previous interrupted session
         await clearSensorBuffer();
         collectorSnapshot = await collectorRef.current.start();
-        const trip = await api.startTrip(state.apiBaseUrl, state.session!.token.access_token);
+        const trip = await api.startTrip(
+          state.apiBaseUrl,
+          state.session!.token.access_token,
+          state.vehicleProfile?.id
+        );
         setState((current) => ({
           ...current,
           activeTrip: trip,
           pendingFinalizeTrip: null,
           latestResult: null,
+          liveAlerts: [],
           selectedReview: null,
           selectedTripDetail: null,
           selectedTripRoute: null,
-          selectedTripSamples: [],
           dismissedPendingTripIds: current.dismissedPendingTripIds.filter((id) => id !== trip.id),
           captureMode: collectorSnapshot.mode,
           bufferedSampleCount: collectorSnapshot.bufferedCount,
+          persistedQueuedCount: 0,
+          queueDroppedCount: 0,
           uploadedBurstCount: 0,
           lastUploadAt: null
         }));
         lastAutoUploadAttemptAtRef.current = 0;
+        consecutiveUploadFailuresRef.current = 0;
+        nextUploadRetryAtRef.current = 0;
         void saveDismissedPendingTripIds(state.dismissedPendingTripIds.filter((id) => id !== trip.id));
         await refreshAllInternal(state.apiBaseUrl, state.session as Session);
       } catch (error) {
@@ -610,64 +892,124 @@ export function AppProvider({ children }: PropsWithChildren) {
     });
   }
 
+  async function refreshPersistedQueueCounts(tripId: string | null) {
+    const depth = tripId ? await queueDepth(tripId) : 0;
+    const snapshot = collectorRef.current.snapshot();
+    setState((prev) => {
+      if (prev.persistedQueuedCount === depth && prev.bufferedSampleCount === snapshot.bufferedCount && prev.captureMode === snapshot.mode) {
+        return prev;
+      }
+      return {
+        ...prev,
+        captureMode: snapshot.mode,
+        bufferedSampleCount: snapshot.bufferedCount,
+        persistedQueuedCount: depth,
+      };
+    });
+  }
+
+  function applyUploadBackoff() {
+    consecutiveUploadFailuresRef.current += 1;
+    const exponent = Math.max(0, consecutiveUploadFailuresRef.current - 1);
+    const base = Math.min(UPLOAD_BACKOFF_INITIAL_MS * Math.pow(2, exponent), UPLOAD_BACKOFF_MAX_MS);
+    // Jitter ±25% so many devices regaining signal don't stampede the server.
+    const jitter = 0.75 + Math.random() * 0.5;
+    nextUploadRetryAtRef.current = Date.now() + Math.max(base * jitter, UPLOAD_BACKOFF_INITIAL_MS);
+  }
+
   async function uploadPendingSamples(options?: {
     background?: boolean;
     suppressEmptyError?: boolean;
+    /** When set, flushes this trip's outbox even if it is no longer the active trip. */
+    tripId?: string;
   }) {
     const current = stateRef.current;
-    if (!current.session || !current.activeTrip || autoUploadInFlightRef.current) {
+    const token = current.session?.token.access_token;
+    if (!token || autoUploadInFlightRef.current) {
+      return 0;
+    }
+    const tripId = options?.tripId ?? current.activeTrip?.id;
+    if (!tripId) {
       return 0;
     }
 
     autoUploadInFlightRef.current = true;
-    const preDrainSnapshot = collectorRef.current.snapshot();
-    // On web, the collector may be in "idle" mode after a stop(). Treat idle the same
-    // as demo for fallback so we always have samples to upload during browser demos.
-    const allowDemoFallback = preDrainSnapshot.mode === "demo" || preDrainSnapshot.mode === "idle";
-    const samples = collectorRef.current.drainSamples({ fallbackToDemo: allowDemoFallback });
-    const drainedSnapshot = collectorRef.current.snapshot();
-
-    setState((prev) => ({
-      ...prev,
-      captureMode: drainedSnapshot.mode,
-      bufferedSampleCount: drainedSnapshot.bufferedCount,
-    }));
-
-    if (!samples.length) {
-      autoUploadInFlightRef.current = false;
-      if (!options?.suppressEmptyError) {
-        throw new Error(
-          preDrainSnapshot.mode === "demo" || preDrainSnapshot.mode === "idle"
-            ? "No demo samples available yet. Try syncing again."
-            : "Waiting for the first live sensor samples."
-        );
-      }
-      return 0;
-    }
-
     try {
+      const preDrainSnapshot = collectorRef.current.snapshot();
+      const isActiveTrip = current.activeTrip?.id === tripId;
+
+      // Durability first: move anything the collector has into the persistent
+      // outbox BEFORE touching the network, so a killed app or dropped signal
+      // never loses drained samples (rural/remote areas).
+      if (isActiveTrip) {
+        const allowDemoFallback = preDrainSnapshot.mode === "demo" || preDrainSnapshot.mode === "idle";
+        const drained = collectorRef.current.drainSamples({ fallbackToDemo: allowDemoFallback });
+        if (drained.length > 0) {
+          const { dropped } = await enqueueSamples(tripId, drained);
+          if (dropped > 0) {
+            setState((prev) => ({ ...prev, queueDroppedCount: prev.queueDroppedCount + dropped }));
+          }
+        }
+      }
+
+      // Pull a bounded batch from the outbox and try to send it.
+      const batch = await peekSamples(tripId, UPLOAD_BATCH_MAX);
+      if (!batch.length) {
+        const snapshot = collectorRef.current.snapshot();
+        setState((prev) => ({
+          ...prev,
+          captureMode: snapshot.mode,
+          bufferedSampleCount: snapshot.bufferedCount,
+          persistedQueuedCount: 0,
+        }));
+        if (!options?.suppressEmptyError) {
+          throw new Error(
+            preDrainSnapshot.mode === "demo" || preDrainSnapshot.mode === "idle"
+              ? "No demo samples available yet. Try syncing again."
+              : "Waiting for the first live sensor samples."
+          );
+        }
+        return 0;
+      }
+
       const uploadResult = await api.uploadSamples(
         current.apiBaseUrl,
-        current.session.token.access_token,
-        current.activeTrip.id,
-        samples
+        token,
+        tripId,
+        batch
       );
+      await dequeueSamples(tripId, batch.length);
+
+      // Success — reset failure tracking so backoff clears.
+      consecutiveUploadFailuresRef.current = 0;
+      nextUploadRetryAtRef.current = 0;
+
       const collectorSnapshot = collectorRef.current.snapshot();
+      const depth = await queueDepth(tripId);
       setState((prev) => ({
         ...prev,
         captureMode: collectorSnapshot.mode,
         bufferedSampleCount: collectorSnapshot.bufferedCount,
+        persistedQueuedCount: depth,
         uploadedBurstCount: prev.uploadedBurstCount + uploadResult.inserted,
         lastUploadAt: new Date().toISOString(),
+        error: null, // Clear stale error on successful upload
       }));
       return uploadResult.inserted;
     } catch (error) {
-      const restoredSnapshot = collectorRef.current.restoreSamples(samples);
+      // Samples stay safely in the outbox; the loop retries with backoff.
+      applyUploadBackoff();
+      const snapshot = collectorRef.current.snapshot();
+      const depth = await queueDepth(tripId);
       setState((prev) => ({
         ...prev,
-        captureMode: restoredSnapshot.mode,
-        bufferedSampleCount: restoredSnapshot.bufferedCount,
-        error: options?.background ? prev.error : getErrorMessage(error),
+        captureMode: snapshot.mode,
+        bufferedSampleCount: snapshot.bufferedCount,
+        persistedQueuedCount: depth,
+        // After N consecutive background failures, surface the error so the user can diagnose
+        error: options?.background && consecutiveUploadFailuresRef.current < UPLOAD_FAILURE_ERROR_THRESHOLD
+          ? prev.error
+          : getErrorMessage(error),
       }));
 
       if (!options?.background) {
@@ -678,6 +1020,28 @@ export function AppProvider({ children }: PropsWithChildren) {
     } finally {
       autoUploadInFlightRef.current = false;
     }
+  }
+
+  async function flushQueuedForTrip(tripId: string) {
+    // Best-effort flush of a specific trip's outbox (used by finalize so an
+    // offline-ended trip still delivers its last samples before scoring).
+    const token = stateRef.current.session?.token.access_token;
+    if (!token) {
+      return;
+    }
+    const depth = await queueDepth(tripId);
+    if (depth <= 0) {
+      return;
+    }
+    const batch = await peekSamples(tripId, depth);
+    const result = await api.uploadSamples(stateRef.current.apiBaseUrl, token, tripId, batch);
+    await dequeueSamples(tripId, batch.length);
+    const remaining = await queueDepth(tripId);
+    setState((prev) => ({
+      ...prev,
+      persistedQueuedCount: remaining,
+      uploadedBurstCount: prev.uploadedBurstCount + result.inserted,
+    }));
   }
 
   async function uploadSensorBatch() {
@@ -692,7 +1056,14 @@ export function AppProvider({ children }: PropsWithChildren) {
       // Check mode in addition to lastSampleAt because drainSamples can set lastSampleAt
       // before a stop() call transitions mode to "idle", causing the guard to fail.
       if (snapshot.bufferedCount < 1 && (snapshot.lastSampleAt === null || snapshot.mode !== "live")) {
-        const demoSamples = generateMockSensorBurst();
+        // Drain through the collector so demo samples keep the SAME scenario
+        // and monotonic clock as the auto-upload path — a standalone burst
+        // with its own random scenario/timestamps could interleave with the
+        // collector's timeline and produce phantom speed jumps.
+        const demoSamples = collectorRef.current.drainSamples({ fallbackToDemo: true });
+        if (demoSamples.length < 1) {
+          throw new Error("No demo samples available yet. Try syncing again.");
+        }
         const uploadResult = await api.uploadSamples(
           state.apiBaseUrl,
           state.session!.token.access_token,
@@ -742,6 +1113,10 @@ export function AppProvider({ children }: PropsWithChildren) {
     await runBusy(async () => {
       const tripToFinalize = state.pendingFinalizeTrip || state.activeTrip;
       await uploadPendingSamples({ suppressEmptyError: true });
+      // Remote-area resilience: deliver anything still in this trip's durable
+      // outbox (e.g. an offline-ended trip) before we score it. The backend
+      // accepts uploads for completed-but-unfinalized trips.
+      await flushQueuedForTrip(tripToFinalize!.id);
       const serverSampleCount = (await api.getTripSampleCount(
         state.apiBaseUrl,
         state.session!.token.access_token,
@@ -828,14 +1203,13 @@ export function AppProvider({ children }: PropsWithChildren) {
         ...current,
         selectedReview: review,
         selectedTripDetail: null,
-        selectedTripRoute: tripRoute,
-        selectedTripSamples: [],
+        selectedTripRoute: tripRoute
       }));
     });
   }
 
   function clearSelectedReview() {
-    setState((current) => ({ ...current, selectedReview: null, selectedTripRoute: null, selectedTripSamples: [] }));
+    setState((current) => ({ ...current, selectedReview: null, selectedTripRoute: null }));
   }
 
   async function loadTripDetail(tripId: string) {
@@ -852,29 +1226,17 @@ export function AppProvider({ children }: PropsWithChildren) {
         ? api.getAdminTripRoute(state.apiBaseUrl, token, tripId)
         : api.getTripRoute(state.apiBaseUrl, token, tripId)
       ).catch(() => null);
-      // Fetch raw sensor samples for 3D replay (use a generous limit)
-      const rawSamples = await api.listTripSamples(state.apiBaseUrl, token, tripId, 2000).catch(() => []);
-      const samples: TripSample[] = rawSamples.map((s) => ({
-        ts: s.timestamp,
-        speed_mps: s.speed,
-        lat: s.lat,
-        lon: s.lon,
-        gz: s.gz,
-        az: s.az,
-        gx: s.gx,
-      }));
       setState((current) => ({
         ...current,
         selectedTripDetail: tripDetail,
         selectedReview: null,
-        selectedTripRoute: tripRoute,
-        selectedTripSamples: samples,
+        selectedTripRoute: tripRoute
       }));
     });
   }
 
   function clearSelectedTripDetail() {
-    setState((current) => ({ ...current, selectedTripDetail: null, selectedTripRoute: null, selectedTripSamples: [] }));
+    setState((current) => ({ ...current, selectedTripDetail: null, selectedTripRoute: null }));
   }
 
   async function loadAdminDriver(driver: AdminDriver) {
@@ -901,8 +1263,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       selectedAdminDriver: null,
       selectedAdminDriverTrips: [],
       selectedAdminDriverInsights: null,
-      selectedTripRoute: null,
-      selectedTripSamples: [],
+      selectedTripRoute: null
     }));
   }
 
@@ -996,6 +1357,8 @@ export function AppProvider({ children }: PropsWithChildren) {
       clearSelectedAdminDriver,
       setThemeMode,
       setLanguageMode,
+      saveVehicleProfile,
+      dismissLiveAlert,
       clearError
     }),
     [state]

@@ -11,9 +11,10 @@ type Props = {
   events?: DrivingEvent[];
   height?: number;
   showLegend?: boolean;
+  currentPoint?: { lat: number; lon: number } | null;
 };
 
-export function RoutePreview({ points, events = [], height = 280, showLegend = true }: Props) {
+export function RoutePreview({ points, events = [], height = 280, showLegend = true, currentPoint = null }: Props) {
   const mapRef = useRef<MapView | null>(null);
   const cleanedPoints = useMemo(() => cleanRoutePoints(points), [points]);
   const routeCoordinates = useMemo(
@@ -22,12 +23,22 @@ export function RoutePreview({ points, events = [], height = 280, showLegend = t
   );
   const eventMarkers = useMemo(() => mapEventsToRoutePoints(cleanedPoints, events), [cleanedPoints, events]);
 
+  const followPoint = currentPoint ? { latitude: currentPoint.lat, longitude: currentPoint.lon } : null;
+
   useEffect(() => {
-    if (!mapRef.current || routeCoordinates.length < 2) {
+    if (!mapRef.current || (routeCoordinates.length < 2 && !followPoint)) {
       return;
     }
 
     const timeoutId = setTimeout(() => {
+      if (followPoint) {
+        mapRef.current?.animateToRegion({
+          ...followPoint,
+          latitudeDelta: 0.008,
+          longitudeDelta: 0.008,
+        }, 450);
+        return;
+      }
       mapRef.current?.fitToCoordinates(routeCoordinates, {
         edgePadding: {
           top: 48,
@@ -40,7 +51,7 @@ export function RoutePreview({ points, events = [], height = 280, showLegend = t
     }, 150);
 
     return () => clearTimeout(timeoutId);
-  }, [routeCoordinates]);
+  }, [followPoint?.latitude, followPoint?.longitude, routeCoordinates]);
 
   const startPoint = routeCoordinates[0];
   const endPoint = routeCoordinates[routeCoordinates.length - 1];
@@ -78,6 +89,7 @@ export function RoutePreview({ points, events = [], height = 280, showLegend = t
             pinColor={eventToneColor(event.event_type)}
           />
         ))}
+        {followPoint ? <Marker coordinate={followPoint} title="Current vehicle" pinColor="#22C55E" /> : null}
       </MapView>
       {showLegend ? (
         <View style={styles.routeLegend}>
