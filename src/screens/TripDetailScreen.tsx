@@ -10,7 +10,6 @@ import { StatusPill } from "../components/StatusPill";
 import { TextField } from "../components/TextField";
 import { ReplayTimeline } from "../components/ReplayTimeline";
 import { Vehicle3DView } from "../components/Vehicle3DView";
-import { AutomotiveHUD } from "../components/AutomotiveHUD";
 import { useI18n } from "../i18n";
 import { formatConfidence, formatDateTime, formatPercent, titleCase } from "../lib/format";
 import { cleanRoutePoints, haversineKm } from "../lib/route";
@@ -114,7 +113,6 @@ export function TripDetailScreen({ onBack }: Props) {
   const [livePollError, setLivePollError] = useState(false);
   const [admin3dOpen, setAdmin3dOpen] = useState(false);
   const [replay3dOpen, setReplay3dOpen] = useState(false);
-  const [replayCurrentIndex, setReplayCurrentIndex] = useState(0);
   const [weather, setWeather] = useState<WeatherPayload | null>(null);
 
   useEffect(() => {
@@ -446,33 +444,15 @@ export function TripDetailScreen({ onBack }: Props) {
             </View>
           </View>
 
-          {/* Main 3D stage — Automotive HUD + replay controls */}
+          {/* Main 3D stage — full width with perception HUD style */}
           <View style={styles.fs3dMainStage}>
-            <AutomotiveHUD
-              speed={(() => { const s = replaySamples[replayCurrentIndex]; return s?.speed_mps != null ? Math.max(0, Math.round(s.speed_mps * 3.6)) : 0; })()}
-              speedUnit="km/h"
-              category={category}
-              speedMps={replaySamples[replayCurrentIndex]?.speed_mps}
-              longitudinalAccel={deriveReplayMotion(replaySamples, replayCurrentIndex).longitudinal}
-              lateralAccel={deriveReplayMotion(replaySamples, replayCurrentIndex).lateral}
-              verticalAccel={deriveReplayMotion(replaySamples, replayCurrentIndex).vertical}
-              criticalStamp={0}
-              interactive
-              width={Math.min(width, 1400)}
-              height={Math.round(Math.min(width, 1400) * 0.5625)}
-            />
-          </View>
-          {/* Replay scrub controls below the HUD */}
-          <View style={{ paddingHorizontal: spacing.lg, paddingBottom: spacing.lg }}>
             <ReplayTimeline
               samples={replaySamples}
               events={detail.events}
               category={category}
-              showVehicle={false}
-              compact
+              vehicleWidth={Math.min(width, 1400)}
+              interactive
               onCurrentPoint={setReplayPoint}
-              onCurrentIndex={setReplayCurrentIndex}
-              onToggleFullscreen={() => setReplay3dOpen(false)}
             />
           </View>
 
@@ -764,19 +744,6 @@ export function TripDetailScreen({ onBack }: Props) {
 }
 
 /* ── Helpers ── */
-
-function deriveReplayMotion(samples: TripSample[], index: number) {
-  const cur = samples[index];
-  const prev = samples[index - 1];
-  let longitudinal = 0;
-  if (prev && cur?.speed_mps != null && prev.speed_mps != null) {
-    const dt = (new Date(cur.ts).getTime() - new Date(prev.ts).getTime()) / 1000;
-    if (dt > 0 && dt <= 15) longitudinal = (cur.speed_mps - prev.speed_mps) / dt;
-  }
-  const lateral = cur?.speed_mps != null && cur.gz != null ? cur.speed_mps * cur.gz : 0;
-  const vertical = cur?.az != null ? cur.az - 9.81 : 0;
-  return { longitudinal, lateral, vertical };
-}
 
 function formatDistanceKm(points: TripRoutePoint[]) {
   if (points.length < 2) return "--";
