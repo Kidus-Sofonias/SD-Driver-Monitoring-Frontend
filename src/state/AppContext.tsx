@@ -6,14 +6,17 @@ import type { LanguageMode } from "../i18n";
 import * as api from "../lib/api";
 import {
   clearSensorBuffer,
+  clearRefreshCredentials,
   loadDismissedPendingTripIds,
   loadApiBaseUrl,
   loadLanguageMode,
+  loadRefreshCredentials,
   loadSession,
   loadThemeMode,
   saveDismissedPendingTripIds,
   saveApiBaseUrl,
   saveLanguageMode,
+  saveRefreshCredentials,
   saveSession,
   saveThemeMode
 } from "../lib/storage";
@@ -519,6 +522,39 @@ export function AppProvider({ children }: PropsWithChildren) {
     return () => subscription.remove();
   }, []);
 
+  // Token auto-refresh: when the app returns to the foreground, check if
+  // the JWT is within 1 hour of expiry. If so, silently re-login using the
+  // stored credentials so drivers and admins stay signed in for 2 weeks.
+  useEffect(() => {
+    const REFRESH_WINDOW_MS = 60 * 60 * 1000; // 1 hour before expiry
+    const subscription = RNAppState.addEventListener("change", async (nextState) => {
+      if (nextState !== "active") return;
+      const current = stateRef.current;
+      if (!current.session) return;
+      const token = current.session.token;
+      // expires_in_seconds is set at login; compute expiry wall-clock
+      const issuedAtMs = token.issued_at_ms ?? (Date.now() - (token.expires_in_seconds ?? 86400) * 1000);
+      const expiresAtMs = issuedAtMs + (token.expires_in_seconds ?? 86400) * 1000;
+      const remainingMs = expiresAtMs - Date.now();
+      if (remainingMs > REFRESH_WINDOW_MS) return; // still plenty of time
+      // Token is about to expire — attempt silent re-login
+      const creds = await loadRefreshCredentials();
+      if (!creds) return;
+      try {
+        const response = await api.login(current.apiBaseUrl, creds.email, creds.password);
+        const newSession: Session = {
+          user: response.data.user,
+          token: response.data.token,
+        };
+        await saveSession(newSession);
+        setState((prev) => ({ ...prev, session: newSession }));
+      } catch {
+        // Re-login failed — keep existing session, user will see 401 eventually
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
   function dismissLiveAlert(id: string) {
     const timer = alertDismissTimersRef.current.get(id);
     if (timer) {
@@ -567,6 +603,12 @@ export function AppProvider({ children }: PropsWithChildren) {
         // Transient network failure (timeout, unreachable backend): keep the
         // session — a momentary blip must not log the driver out mid-trip.
       }
+    }
+
+    // If the session was restored from storage without an issued_at_ms
+    // (pre-refresh sessions), stamp it now so the auto-refresh timer works.
+    if (nextSession && !nextSession.token.issued_at_ms) {
+      nextSession.token.issued_at_ms = Date.now();
     }
 
     setState((current) => {
@@ -744,9 +786,10 @@ export function AppProvider({ children }: PropsWithChildren) {
       const response = await api.login(state.apiBaseUrl, email, password);
       const session: Session = {
         user: response.data.user,
-        token: response.data.token
+        token: { ...response.data.token, issued_at_ms: Date.now() }
       };
       await saveSession(session);
+      await saveRefreshCredentials(email, password);
       setState((current) => ({ ...current, session }));
       await refreshAllInternal(state.apiBaseUrl, session);
     });
@@ -758,9 +801,10 @@ export function AppProvider({ children }: PropsWithChildren) {
       const response = await api.login(state.apiBaseUrl, email, password);
       const session: Session = {
         user: response.data.user,
-        token: response.data.token
+        token: { ...response.data.token, issued_at_ms: Date.now() }
       };
       await saveSession(session);
+      await saveRefreshCredentials(email, password);
       setState((current) => ({ ...current, session }));
       await refreshAllInternal(state.apiBaseUrl, session);
     });
@@ -771,6 +815,7 @@ export function AppProvider({ children }: PropsWithChildren) {
     // Never let queued samples cross accounts.
     await clearAllQueued();
     await saveSession(null);
+    await clearRefreshCredentials();
     setState((current) => ({
       ...current,
       session: null,

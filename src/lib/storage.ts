@@ -8,6 +8,7 @@ const THEME_KEY = "safe-driving/theme-mode";
 const LANGUAGE_KEY = "safe-driving/language-mode";
 const DISMISSED_PENDING_TRIPS_KEY = "safe-driving/dismissed-pending-trips";
 const SENSOR_BUFFER_KEY = "safe-driving/sensor-buffer";
+const REFRESH_CREDENTIALS_KEY = "safe-driving/refresh-credentials";
 
 export async function saveSession(session: Session | null) {
   if (!session) {
@@ -89,4 +90,31 @@ export async function loadSensorBuffer(): Promise<SensorSample[]> {
 
 export async function clearSensorBuffer() {
   await AsyncStorage.removeItem(SENSOR_BUFFER_KEY);
+}
+
+// ── Token refresh credentials ─────────────────────────────────────
+// Stored silently at login so the app can re-authenticate before the
+// 14-day JWT expires, keeping drivers and admins signed in.
+
+export async function saveRefreshCredentials(email: string, password: string) {
+  await AsyncStorage.setItem(
+    REFRESH_CREDENTIALS_KEY,
+    JSON.stringify({ email, password })
+  );
+}
+
+export async function loadRefreshCredentials(): Promise<{ email: string; password: string } | null> {
+  const raw = await AsyncStorage.getItem(REFRESH_CREDENTIALS_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed?.email && parsed?.password) return parsed;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearRefreshCredentials() {
+  await AsyncStorage.removeItem(REFRESH_CREDENTIALS_KEY);
 }

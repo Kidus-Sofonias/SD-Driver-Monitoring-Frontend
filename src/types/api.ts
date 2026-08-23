@@ -93,6 +93,8 @@ export type TokenData = {
   access_token: string;
   token_type: string;
   expires_in_seconds: number;
+  /** Wall-clock ms when the token was issued (set client-side for refresh). */
+  issued_at_ms?: number;
 };
 
 export type AuthPayload = {

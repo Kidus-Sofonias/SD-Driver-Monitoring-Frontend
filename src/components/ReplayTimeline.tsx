@@ -103,15 +103,15 @@ export function ReplayTimeline({
       const dt = last ? now - last : MIN_FRAME_MS;
       last = now;
       if (playRef.current && dt >= MIN_FRAME_MS && samples.length > 1) {
-        const end = new Date(samples[samples.length - 1].ts).getTime();
-        const cur = timeRef.current || new Date(samples[idxRef.current].ts).getTime();
+        const end = samples[samples.length - 1]?.ts ? new Date(samples[samples.length - 1].ts).getTime() : 0;
+        const cur = timeRef.current || (samples[idxRef.current]?.ts ? new Date(samples[idxRef.current].ts).getTime() : 0);
         const next = Math.min(end, cur + dt * PLAYBACK_SPEED);
         timeRef.current = next;
         // binary search for the right index
         let lo = 0, hi = samples.length - 1;
         while (lo < hi) {
           const mid = Math.ceil((lo + hi) / 2);
-          if (new Date(samples[mid].ts).getTime() <= next) lo = mid; else hi = mid - 1;
+          if (samples[mid]?.ts && new Date(samples[mid].ts).getTime() <= next) lo = mid; else hi = mid - 1;
         }
         idxRef.current = lo;
         setIndex(lo);
@@ -152,6 +152,7 @@ export function ReplayTimeline({
       const frac = clamp((ts - t0) / span, 0, 1);
       let nearest = 0, best = Infinity;
       samples.forEach((s, i) => {
+        if (!s.ts) return;
         const d = Math.abs(new Date(s.ts).getTime() - ts);
         if (d < best) { best = d; nearest = i; }
       });
@@ -175,8 +176,10 @@ export function ReplayTimeline({
   const seekTo = useCallback((target: number) => {
     if (!samples.length) return;
     const next = clamp(target, 0, samples.length - 1);
+    const sample = samples[next];
+    if (!sample?.ts) return;
     idxRef.current = next;
-    timeRef.current = new Date(samples[next].ts).getTime();
+    timeRef.current = new Date(sample.ts).getTime();
     setIndex(next);
   }, [samples]);
 
@@ -186,7 +189,9 @@ export function ReplayTimeline({
 
   const seekSecs = useCallback((secs: number) => {
     if (!samples.length) return;
-    const curTs = new Date(samples[idxRef.current].ts).getTime();
+    const currentSample = samples[idxRef.current];
+    if (!currentSample?.ts) return;
+    const curTs = new Date(currentSample.ts).getTime();
     const targetTs = curTs + secs * 1000;
     let nearest = idxRef.current, best = Infinity;
     samples.forEach((s, i) => {
