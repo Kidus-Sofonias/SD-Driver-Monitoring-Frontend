@@ -439,7 +439,7 @@ function DetailsView({
 
         {/* Fullscreen expanded 3D stage — YouTube-style with PiP map. */}
         {expanded ? (
-          <View style={[styles.fullscreenOverlay, { backgroundColor: "#060A10" }]}>
+          <View style={[styles.fullscreenOverlay, { backgroundColor: "#0A1420" }]}>
             <View style={styles.fullscreenHeader}>
               <View>
                 <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>LIVE 3D</Text>
@@ -476,7 +476,7 @@ function DetailsView({
             {/* PiP map overlay — bottom-right */}
             {hasFix && routePoints.length >= 2 ? (
               <View style={styles.pipMap}>
-                <View style={[styles.pipMapHeader, { backgroundColor: "rgba(6,10,16,0.9)", borderColor: "rgba(0,212,255,0.2)" }]}>
+                <View style={[styles.pipMapHeader, { backgroundColor: "rgba(10,20,32,0.9)", borderColor: "rgba(0,212,255,0.2)" }]}>
                   <Text style={{ fontSize: 10, fontWeight: "700", color: "#00D4FF", letterSpacing: 0.6, textTransform: "uppercase" }}>MAP</Text>
                 </View>
                 <RoutePreview

@@ -434,9 +434,9 @@ export function TripDetailScreen({ onBack }: Props) {
 
       {/* ─── Fullscreen 3D replay (YouTube-style) ─── */}
       <Modal visible={replay3dOpen} animationType="slide" presentationStyle="fullScreen" onRequestClose={() => setReplay3dOpen(false)}>
-        <View style={[styles.fsShell, { backgroundColor: "#060A10" }]}>
+        <View style={[styles.fsShell, { backgroundColor: "#0A1420" }]}>
           {/* Top bar */}
-          <View style={[styles.fs3dTopBar, { backgroundColor: "rgba(6,10,16,0.92)", borderColor: "rgba(0,212,255,0.2)" }]}>
+          <View style={[styles.fs3dTopBar, { backgroundColor: "rgba(10,20,32,0.92)", borderColor: "rgba(0,212,255,0.2)" }]}>
             <View style={styles.fs3dTopBarLeft}>
               <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>3D REPLAY</Text>
               <Text style={[styles.sectionTitle, { color: "#E0F0FF" }]}>
@@ -468,7 +468,7 @@ export function TripDetailScreen({ onBack }: Props) {
           {/* PiP map overlay — bottom-right */}
           {replayPoint && (selectedTripRoute?.points?.length ?? 0) >= 2 ? (
             <View style={styles.fs3dPipMap}>
-              <View style={[styles.fs3dPipHeader, { backgroundColor: "rgba(6,10,16,0.9)", borderColor: "rgba(0,212,255,0.2)" }]}>
+              <View style={[styles.fs3dPipHeader, { backgroundColor: "rgba(10,20,32,0.9)", borderColor: "rgba(0,212,255,0.2)" }]}>
                 <Text style={styles.fs3dPipLabel}>MAP</Text>
               </View>
               <RoutePreview
