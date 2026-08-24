@@ -217,25 +217,16 @@ function resolveBootstrapApiBaseUrl(storedApiBaseUrl: string | null, defaultApiB
   const normalizedDefault = normalizeApiBaseUrl(defaultApiBaseUrl);
   const normalizedStored = normalizeConfiguredApiBaseUrl(storedApiBaseUrl);
 
-  if (!normalizedStored) {
+  // The env var / DEFAULT_API_BASE_URL is the source of truth.
+  // Only fall back to a stored URL if no env var is configured.
+  // This ensures changing EXPO_PUBLIC_API_BASE_URL in .env always takes effect
+  // after a rebuild, without being overridden by a stale AsyncStorage value.
+  if (normalizedDefault) {
     return normalizedDefault;
   }
 
-  // In dev mode, always use the local default — ignore any stored remote URL
-  // so the app talks to the local backend, not Render.
-  if (__DEV__ && isLocalApiUrl(normalizedDefault)) {
-    return normalizedDefault;
-  }
-
-  if (!__DEV__ && !isLocalApiUrl(normalizedDefault)) {
-    return normalizedDefault;
-  }
-
-  if (isLocalApiUrl(normalizedStored) && !isLocalApiUrl(normalizedDefault)) {
-    return normalizedDefault;
-  }
-
-  return normalizedStored;
+  // No env var configured — use whatever the user saved in Settings.
+  return normalizedStored || normalizedDefault;
 }
 
 export function AppProvider({ children }: PropsWithChildren) {

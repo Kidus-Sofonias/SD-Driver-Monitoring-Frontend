@@ -1,5 +1,5 @@
-import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import React, { useState } from "react";
+import { StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
@@ -15,7 +15,15 @@ type Props = {
 export function SettingsScreen({ onOpenVehicle }: Props) {
   const colors = useThemeColors();
   const { languageMode, t } = useI18n();
-  const { healthLabel, refreshAll, setLanguageMode, setThemeMode, signOut, themeMode, vehicleProfile } = useApp();
+  const { apiBaseUrl, healthLabel, refreshAll, setApiUrl, setLanguageMode, setThemeMode, signOut, themeMode, vehicleProfile } = useApp();
+  const [urlInput, setUrlInput] = useState(apiBaseUrl);
+  const [saved, setSaved] = useState(false);
+
+  async function handleSaveUrl() {
+    await setApiUrl(urlInput);
+    setSaved(true);
+    setTimeout(() => setSaved(false), 2000);
+  }
 
   const categoryLabel = vehicleProfile?.category ?? "";
   const vehicleSummary = vehicleProfile
@@ -29,7 +37,23 @@ export function SettingsScreen({ onOpenVehicle }: Props) {
       <Card>
         <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("connection")}</Text>
         <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("backend_settings")}</Text>
-        <Text style={[styles.meta, { color: colors.muted }]}>{t("backend_hidden_settings")}</Text>
+        <Text style={[styles.meta, { color: colors.muted }]}>Backend URL</Text>
+        <TextInput
+          style={[styles.urlInput, { color: colors.heading, borderColor: colors.muted }]}
+          value={urlInput}
+          onChangeText={setUrlInput}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
+          placeholder="https://your-backend.com/api/v1"
+          placeholderTextColor={colors.muted}
+        />
+        <PrimaryButton
+          label={saved ? "✓ Saved" : "Save URL"}
+          onPress={handleSaveUrl}
+          variant="secondary"
+        />
+        <Text style={[styles.meta, { color: colors.muted }]}>Restart the app after saving to apply.</Text>
         <PrimaryButton label={t("refresh_data")} onPress={refreshAll} variant="secondary" />
         <Text style={[styles.meta, { color: colors.muted }]}>{`${t("connected_health")}: ${healthLabel}`}</Text>
       </Card>
@@ -91,5 +115,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: spacing.sm,
     flexWrap: "wrap"
-  }
+  },
+  urlInput: {
+    borderWidth: 1,
+    borderRadius: 6,
+    padding: spacing.sm,
+    fontSize: type.body,
+    fontFamily: fontFamily.body,
+    marginBottom: spacing.sm,
+  },
 });

@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 
 import { Card } from "../components/Card";
 import { FloatingOrb, Reveal } from "../components/Motion";
@@ -14,7 +14,15 @@ export function AuthScreen() {
   const colors = useThemeColors();
   const { languageMode, t } = useI18n();
   const { width } = useWindowDimensions();
-  const { busy, healthLabel, registerAndSignIn, setLanguageMode, setThemeMode, signIn, themeMode } = useApp();
+  const { apiBaseUrl, busy, healthLabel, registerAndSignIn, setApiUrl, setLanguageMode, setThemeMode, signIn, themeMode } = useApp();
+  const [urlInput, setUrlInput] = useState(apiBaseUrl);
+  const [urlSaved, setUrlSaved] = useState(false);
+
+  async function handleSaveUrl() {
+    await setApiUrl(urlInput);
+    setUrlSaved(true);
+    setTimeout(() => setUrlSaved(false), 2000);
+  }
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -110,7 +118,23 @@ export function AuthScreen() {
 
         <Card delay={270}>
           <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("backend_status")}</Text>
-          <Text style={[styles.connectionMeta, { color: colors.muted }]}>{t("backend_hidden")}</Text>
+          <Text style={[styles.connectionMeta, { color: colors.muted }]}>Backend URL</Text>
+          <TextInput
+            style={[styles.urlInput, { color: colors.heading, borderColor: colors.line }]}
+            value={urlInput}
+            onChangeText={setUrlInput}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            placeholder="https://your-backend.com/api/v1"
+            placeholderTextColor={colors.muted}
+          />
+          <PrimaryButton
+            label={urlSaved ? "✓ Saved" : "Save URL"}
+            onPress={handleSaveUrl}
+            variant="secondary"
+          />
+          <Text style={[styles.connectionMeta, { color: colors.muted, marginTop: spacing.xs }]}>Restart the app after saving to apply.</Text>
           <View style={[styles.healthPanel, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
             <Text style={[styles.healthLabel, { color: colors.muted }]}>{t("current_backend")}</Text>
             <Text style={[styles.healthValue, { color: colors.heading }]}>{healthLabel}</Text>
@@ -273,5 +297,13 @@ const styles = StyleSheet.create({
     fontSize: type.body,
     fontWeight: "700",
     fontFamily: fontFamily.heading
-  }
+  },
+  urlInput: {
+    borderWidth: 1,
+    borderRadius: 6,
+    padding: spacing.sm,
+    fontSize: type.body,
+    fontFamily: fontFamily.body,
+    marginBottom: spacing.sm,
+  },
 });
