@@ -148,11 +148,11 @@ export function LiveTripMonitor({ onSync, onEndTrip, busy }: Props) {
       active = false;
       clearInterval(timer);
     };
-  }, [tripId, token, apiBaseUrl, viewMode === "details"]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tripId, token, apiBaseUrl]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Route history poll (details only).
+  // Route history poll — always active so the map updates in all views.
   useEffect(() => {
-    if (!tripId || !token || viewMode !== "details") {
+    if (!tripId || !token) {
       return;
     }
     const activeTripId: string = tripId;
@@ -174,11 +174,11 @@ export function LiveTripMonitor({ onSync, onEndTrip, busy }: Props) {
       active = false;
       clearInterval(timer);
     };
-  }, [tripId, token, apiBaseUrl, viewMode]);
+  }, [tripId, token, apiBaseUrl]);
 
-  // Weather fetch (details only), throttled and gated on GPS movement.
+  // Weather fetch — throttled and gated on GPS movement.
   useEffect(() => {
-    if (!token || viewMode !== "details") {
+    if (!token) {
       return;
     }
     const accessToken: string = token;
@@ -218,7 +218,7 @@ export function LiveTripMonitor({ onSync, onEndTrip, busy }: Props) {
       active = false;
       clearInterval(timer);
     };
-  }, [telemetry?.latest?.lat, telemetry?.latest?.lon, viewMode, token, apiBaseUrl, weather]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [telemetry?.latest?.lat, telemetry?.latest?.lon, token, apiBaseUrl, weather]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const speedMps = telemetry?.latest?.speed_mps ?? null;
   const totalQueued = bufferedSampleCount + (persistedQueuedCount ?? 0);
@@ -277,6 +277,13 @@ export function LiveTripMonitor({ onSync, onEndTrip, busy }: Props) {
           onEndTrip={onEndTrip}
           busy={busy}
           hasUploadIssues={hasUploadIssues}
+          category={vehicleProfile?.category ?? null}
+          telemetry={telemetry}
+          routePoints={routePoints}
+          weather={weather}
+          score={score}
+          riskLevel={riskLevel}
+          totalQueued={totalQueued}
         />
       ) : (
         <DetailsView
@@ -309,6 +316,13 @@ function GlanceView({
   onEndTrip,
   busy,
   hasUploadIssues,
+  category,
+  telemetry,
+  routePoints,
+  weather,
+  score,
+  riskLevel,
+  totalQueued,
 }: {
   speedMps: number | null;
   uploaded: number;
@@ -319,12 +333,140 @@ function GlanceView({
   onEndTrip: () => void;
   busy: boolean;
   hasUploadIssues: boolean;
+  category: string | null;
+  telemetry: TripTelemetry | null;
+  routePoints: Array<{ lat: number; lon: number; ts: string; speed_mps?: number | null; accuracy_m?: number | null }>;
+  weather: WeatherPayload | null;
+  score: number | undefined;
+  riskLevel: string | undefined;
+  totalQueued: number;
 }) {
   const colors = useThemeColors();
   const { t, translateDynamic } = useI18n();
+  const latest = telemetry?.latest;
+  const lat = latest?.lat;
+  const lon = latest?.lon;
+  const hasFix = lat != null && lon != null;
+  const longAccel = latest?.longitudinal_accel_mps2;
+  const accelMag = latest?.accel_mag_mps2;
+  const { width: winWidth, height: winHeight } = Dimensions.get("window");
+  const [expanded3d, setExpanded3d] = useState(false);
+  // Filter route to only show traveled points (at or before current telemetry time).
+  const latestTs = latest?.ts ? new Date(latest.ts).getTime() : 0;
+  const traveledPoints = useMemo(() => {
+    if (!latestTs) return routePoints;
+    return routePoints.filter((p) => {
+      const pTs = p.ts ? new Date(p.ts).getTime() : 0;
+      return pTs <= latestTs;
+    });
+  }, [routePoints, latestTs]);
 
   return (
     <>
+      {/* Live 3D vehicle */}
+      <Card>
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("vehicle_3d")}</Text>
+            <Text style={[styles.title, { color: colors.heading }]}>{t("live_vehicle_motion")}</Text>
+          </View>
+          <View style={styles.headerActions}>
+            <StatusPill label={translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))} tone="neutral" />
+            <Pressable
+              onPress={() => setExpanded3d(true)}
+              style={[styles.expandBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
+              accessibilityRole="button"
+            >
+              <Text style={[styles.expandLabel, { color: colors.heading }]}>⤢</Text>
+            </Pressable>
+          </View>
+        </View>
+        <View style={styles.vehicleStage}>
+          <Vehicle3DView
+            category={category}
+            speedMps={latest?.speed_mps}
+            longitudinalAccel={latest?.longitudinal_accel_mps2}
+            lateralAccel={latest?.lateral_accel_mps2}
+            verticalAccel={latest?.vertical_accel_mps2}
+            width={winWidth - 48}
+            showHud
+          />
+        </View>
+        {/* Fullscreen 3D overlay */}
+        {expanded3d ? (
+          <View style={[styles.fullscreenOverlay, { backgroundColor: "#0A1420" }]}>
+            <View style={styles.fullscreenHeader}>
+              <View>
+                <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>LIVE 3D</Text>
+                <Text style={[styles.fullscreenTitle, { color: colors.heading }]}>
+                  {translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))}
+                </Text>
+              </View>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Text style={{ fontSize: 28, fontWeight: "900", color: "#0D3B5C", fontFamily: fontFamily.display }}>
+                  {kmh(latest?.speed_mps)}
+                </Text>
+                <Text style={{ fontSize: 12, color: "#00D4FF", fontWeight: "700" }}>km/h</Text>
+                <Pressable
+                  onPress={() => setExpanded3d(false)}
+                  style={[styles.expandBtn, { backgroundColor: "rgba(0,0,0,0.1)", borderColor: "rgba(30,144,200,0.3)" }]}
+                  accessibilityRole="button"
+                >
+                  <Text style={[styles.expandLabel, { color: "#E8ECF0" }]}>✕</Text>
+                </Pressable>
+              </View>
+            </View>
+            <View style={styles.fullscreenStage}>
+              <Vehicle3DView
+                category={category}
+                speedMps={latest?.speed_mps}
+                longitudinalAccel={latest?.longitudinal_accel_mps2}
+                lateralAccel={latest?.lateral_accel_mps2}
+                verticalAccel={latest?.vertical_accel_mps2}
+                width={Math.min(winWidth - 16, 1400)}
+                height={Math.round(Math.min(winWidth - 16, 1400) * 0.5625)}
+                showHud
+              />
+            </View>
+            {/* PiP map overlay */}
+            {hasFix && traveledPoints.length >= 2 ? (
+              <View style={styles.pipMap}>
+                <View style={[styles.pipMapHeader, { backgroundColor: "rgba(10,20,32,0.9)", borderColor: "rgba(0,212,255,0.2)" }]}>
+                  <Text style={{ fontSize: 10, fontWeight: "700", color: "#00D4FF", letterSpacing: 0.6, textTransform: "uppercase" }}>MAP</Text>
+                </View>
+                <RoutePreview
+                  points={traveledPoints}
+                  height={180}
+                  showLegend={false}
+                  currentPoint={latest?.lat != null && latest?.lon != null ? { lat: latest.lat, lon: latest.lon } : null}
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+        <View style={styles.tileRow}>
+          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+            <Text style={[styles.tileLabel, { color: colors.muted }]}>Pitch</Text>
+            <Text style={[styles.tileValue, { color: colors.heading }]}>
+              {longAccel != null ? `${longAccel.toFixed(1)} m/s²` : "--"}
+            </Text>
+          </View>
+          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+            <Text style={[styles.tileLabel, { color: colors.muted }]}>Lateral</Text>
+            <Text style={[styles.tileValue, { color: colors.heading }]}>
+              {latest?.lateral_accel_mps2 != null ? `${latest.lateral_accel_mps2.toFixed(1)} m/s²` : "--"}
+            </Text>
+          </View>
+          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+            <Text style={[styles.tileLabel, { color: colors.muted }]}>Vertical</Text>
+            <Text style={[styles.tileValue, { color: colors.heading }]}>
+              {latest?.vertical_accel_mps2 != null ? `${latest.vertical_accel_mps2.toFixed(1)} m/s²` : "--"}
+            </Text>
+          </View>
+        </View>
+      </Card>
+
+      {/* Speed + telemetry */}
       <Card>
         <StatusPill label={t("trip_in_progress")} tone="good" />
         <Text style={[styles.speedHero, { color: colors.heading }]}>{kmh(speedMps)}</Text>
@@ -332,33 +474,113 @@ function GlanceView({
         <View style={styles.compactRow}>
           {[
             <View key="s1" style={styles.stat}>
-              <Text style={[styles.statValue, { color: colors.text }]}>{uploaded}</Text>
-              <Text style={[styles.statLabel, { color: colors.muted }]}>{t("samples_uploaded")}</Text>
+              <Text style={[styles.statValue, { color: colors.heading }]}>{kmh(latest?.speed_mps)}</Text>
+              <Text style={[styles.statLabel, { color: colors.muted }]}>km/h</Text>
             </View>,
             <View key="d1" style={[styles.statDivider, { backgroundColor: colors.line }]} />,
             <View key="s2" style={styles.stat}>
-              <Text style={[styles.statValue, { color: colors.text }]}>{queued}</Text>
-              <Text style={[styles.statLabel, { color: colors.muted }]}>{t("samples_queued")}</Text>
+              <Text
+                style={[
+                  styles.statValue,
+                  styles.statValueSmall,
+                  { color: longAccel != null && longAccel < -2 ? colors.highRisk : colors.accentStrong },
+                ]}
+              >
+                {longAccel != null ? `${longAccel.toFixed(1)}` : "--"}
+              </Text>
+              <Text style={[styles.statLabel, { color: colors.muted }]}>m/s²</Text>
             </View>,
             <View key="d2" style={[styles.statDivider, { backgroundColor: colors.line }]} />,
             <View key="s3" style={styles.stat}>
-              <Text style={[styles.statValue, styles.statValueSmall, { color: colors.accentStrong }]}>
-                {titleCase(mode)}
+              <Text style={[styles.statValue, styles.statValueSmall, { color: colors.text }]}>
+                {accelMag != null ? accelMag.toFixed(1) : "--"}
               </Text>
-              <Text style={[styles.statLabel, { color: colors.muted }]}>{t("sync_status")}</Text>
+              <Text style={[styles.statLabel, { color: colors.muted }]}>m/s²</Text>
             </View>,
           ]}
         </View>
-        {distanceKm > 0.02 ? (
-          <Text style={[styles.glanceMeta, { color: colors.muted }]}>
-            {t("distance_km")}: {distanceKm.toFixed(1)} km · {translateDynamic(titleCase(mode))}
-          </Text>
-        ) : null}
+        <View style={styles.tileRow}>
+          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+            <Text style={[styles.tileLabel, { color: colors.muted }]}>{t("location")}</Text>
+            <Text style={[styles.tileValue, { color: colors.heading }]} numberOfLines={1}>
+              {hasFix ? `${lat!.toFixed(4)}, ${lon!.toFixed(4)}` : t("no_gps_fix")}
+            </Text>
+          </View>
+          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+            <Text style={[styles.tileLabel, { color: colors.muted }]}>{t("distance_km")}</Text>
+            <Text style={[styles.tileValue, { color: colors.heading }]}>{distanceKm.toFixed(1)} km</Text>
+          </View>
+        </View>
         <View style={styles.actions}>
           <PrimaryButton label={t("sync_sensor_batch")} onPress={onSync} loading={busy} variant="secondary" />
           <PrimaryButton label={t("end_trip")} onPress={onEndTrip} loading={busy} variant="danger" />
         </View>
       </Card>
+
+      {/* Map — only traveled path, no future route */}
+      <Card>
+        <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("map_and_route")}</Text>
+        {traveledPoints.length >= 2 ? (
+          <RoutePreview
+            points={traveledPoints}
+            height={220}
+            showLegend={false}
+            currentPoint={hasFix && latest?.lat != null && latest?.lon != null ? { lat: latest.lat, lon: latest.lon } : null}
+          />
+        ) : (
+          <Text style={[styles.caption, { color: colors.muted }]}>{t("no_gps_fix")}</Text>
+        )}
+      </Card>
+
+      {/* Live score */}
+      {score != null ? (
+        <Card>
+          <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("live_score")}</Text>
+          <View style={styles.scoreRow}>
+            <Text style={[styles.scoreValue, { color: colors.heading }]}>{score}</Text>
+            <StatusPill label={translateDynamic(riskLevel ?? "unknown")} tone={riskTone(riskLevel)} />
+          </View>
+        </Card>
+      ) : null}
+
+      {/* Weather */}
+      {weather ? (
+        <Card>
+          <View style={styles.cardHeader}>
+            <View>
+              <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("weather")}</Text>
+              <Text style={[styles.title, { color: colors.heading }]}>
+                {weather.current.weather_label ?? "--"} · {weather.current.temp_c != null ? `${Math.round(weather.current.temp_c)}°C` : "--"}
+              </Text>
+            </View>
+            {weather.stale ? (
+              <StatusPill label={t("stale_weather")} tone="warn" />
+            ) : (
+              <StatusPill label={t("live")} tone="good" />
+            )}
+          </View>
+          <View style={styles.tileRow}>
+            <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+              <Text style={[styles.tileLabel, { color: colors.muted }]}>Humidity</Text>
+              <Text style={[styles.tileValue, { color: colors.heading }]}>
+                {weather.current.humidity_pct != null ? `${weather.current.humidity_pct}%` : "--"}
+              </Text>
+            </View>
+            <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+              <Text style={[styles.tileLabel, { color: colors.muted }]}>Wind</Text>
+              <Text style={[styles.tileValue, { color: colors.heading }]}>
+                {weather.current.wind_kph != null ? `${Math.round(weather.current.wind_kph)} km/h` : "--"}
+              </Text>
+            </View>
+            <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
+              <Text style={[styles.tileLabel, { color: colors.muted }]}>Rain</Text>
+              <Text style={[styles.tileValue, { color: colors.heading }]}>
+                {weather.current.precip_mm != null ? `${weather.current.precip_mm.toFixed(1)} mm` : "--"}
+              </Text>
+            </View>
+          </View>
+        </Card>
+      ) : null}
     </>
   );
 }
@@ -404,6 +626,15 @@ function DetailsView({
   const [expanded, setExpanded] = useState(false);
   const { width: winWidth, height: winHeight } = Dimensions.get("window");
   const expandedSize = Math.min(winWidth - 16, 640);
+  // Filter to only traveled path — hide future route points.
+  const latestTs = latest?.ts ? new Date(latest.ts).getTime() : 0;
+  const traveledPoints = useMemo(() => {
+    if (!latestTs) return routePoints;
+    return routePoints.filter((p) => {
+      const pTs = p.ts ? new Date(p.ts).getTime() : 0;
+      return pTs <= latestTs;
+    });
+  }, [routePoints, latestTs]);
 
   return (
     <>
@@ -474,13 +705,13 @@ function DetailsView({
               />
             </View>
             {/* PiP map overlay — bottom-right */}
-            {hasFix && routePoints.length >= 2 ? (
+            {hasFix && traveledPoints.length >= 2 ? (
               <View style={styles.pipMap}>
                 <View style={[styles.pipMapHeader, { backgroundColor: "rgba(10,20,32,0.9)", borderColor: "rgba(0,212,255,0.2)" }]}>
                   <Text style={{ fontSize: 10, fontWeight: "700", color: "#00D4FF", letterSpacing: 0.6, textTransform: "uppercase" }}>MAP</Text>
                 </View>
                 <RoutePreview
-                  points={routePoints}
+                  points={traveledPoints}
                   height={180}
                   currentPoint={latest?.lat != null && latest?.lon != null ? { lat: latest.lat, lon: latest.lon } : null}
                 />
@@ -578,12 +809,12 @@ function DetailsView({
         <Text style={[styles.caption, { color: colors.muted }]}>{t("provisional_score")}</Text>
       </Card>
 
-      {/* Map + route */}
+      {/* Map + route — traveled path only */}
       <Card>
         <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("map_and_route")}</Text>
-        {routePoints.length >= 2 ? (
+        {traveledPoints.length >= 2 ? (
           <RoutePreview
-            points={routePoints}
+            points={traveledPoints}
             height={220}
             showLegend={false}
             currentPoint={hasFix && latest?.lat != null && latest?.lon != null ? { lat: latest.lat, lon: latest.lon } : null}

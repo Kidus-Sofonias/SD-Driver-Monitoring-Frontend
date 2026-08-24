@@ -265,6 +265,7 @@ function LeafletRouteMap({
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           />
+          <MapUpdater useMap={bundle.useMap} coordinates={displayCoordinates} />
           {currentPoint ? <MapFollower useMap={bundle.useMap} currentPoint={currentPoint} /> : null}
           <bundle.Polyline positions={displayCoordinates} pathOptions={{ color: "#1677FF", weight: 4 }} />
           {startPoint ? (
@@ -322,6 +323,18 @@ function MapFollower({ useMap, currentPoint }: { useMap: any; currentPoint: { la
     map.panTo([currentPoint.lat, currentPoint.lon], { animate: true, duration: 0.45 });
   }, [currentPoint.lat, currentPoint.lon, map]);
 
+  return null;
+}
+
+/** Refits map bounds whenever the route grows with new points. */
+function MapUpdater({ useMap, coordinates }: { useMap: any; coordinates: [number, number][] }) {
+  const map = useMap();
+  useEffect(() => {
+    if (coordinates.length >= 2) {
+      const bounds = coordinates as any;
+      map.fitBounds(bounds, { padding: [24, 24], maxZoom: 16, animate: true, duration: 0.3 });
+    }
+  }, [coordinates.length, coordinates[coordinates.length - 1]?.[0], coordinates[coordinates.length - 1]?.[1], map]);
   return null;
 }
 

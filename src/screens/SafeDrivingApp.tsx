@@ -245,7 +245,7 @@ export function SafeDrivingApp() {
     ? <AdminDashboardScreen onOpenReview={() => setTab("review")} onOpenTrip={handleOpenTripDetail} />
     : <DashboardScreen onOpenDrive={() => setTab("drive")} onOpenResults={() => setTab("results")} onOpenTrip={handleOpenTripDetail} onStartTrip={handleStartTrip} />;
   if (tab === "drive") {
-    content = <DriveScreen onOpenResults={() => setTab("results")} />;
+    content = <DriveScreen onOpenResults={() => setTab("results")} onFinalized={handleOpenTripDetail} />;
   } else if (tab === "results") {
     content = <ResultsScreen />;
   } else if (tab === "trips") {

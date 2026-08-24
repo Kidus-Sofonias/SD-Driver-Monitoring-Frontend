@@ -1132,8 +1132,16 @@ export function AppProvider({ children }: PropsWithChildren) {
     });
   }
 
+  // Minimum trip duration: prevent ending trips shorter than 5 minutes.
+  const MIN_TRIP_DURATION_MS = 300_000;
+
   async function endTrip() {
     if (!state.session || !state.activeTrip) {
+      return;
+    }
+    const tripStartedAt = state.activeTrip.started_at ? new Date(state.activeTrip.started_at).getTime() : 0;
+    if (tripStartedAt && Date.now() - tripStartedAt < MIN_TRIP_DURATION_MS) {
+      setState((current) => ({ ...current, error: "Trip must be at least 5 minutes long." }));
       return;
     }
     await runBusy(async () => {

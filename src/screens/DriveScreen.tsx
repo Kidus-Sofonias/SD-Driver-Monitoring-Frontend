@@ -13,6 +13,7 @@ import { LiveTripMonitor } from "./LiveTripMonitor";
 
 type Props = {
   onOpenResults: () => void;
+  onFinalized?: (tripId: string) => void;
 };
 
 type AlertLabelKey =
@@ -44,7 +45,7 @@ function alertLabelKey(eventType: string): AlertLabelKey {
   }
 }
 
-export function DriveScreen({ onOpenResults }: Props) {
+export function DriveScreen({ onOpenResults, onFinalized }: Props) {
   const colors = useThemeColors();
   const { t, translateDynamic } = useI18n();
   const [, setNow] = useState(Date.now());
@@ -68,6 +69,15 @@ export function DriveScreen({ onOpenResults }: Props) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // After finalize, auto-navigate driver to trip detail.
+  const prevTripIdRef = React.useRef<string | null>(null);
+  useEffect(() => {
+    if (latestResult?.trip_id && latestResult.trip_id !== prevTripIdRef.current && onFinalized) {
+      prevTripIdRef.current = latestResult.trip_id;
+      onFinalized(latestResult.trip_id);
+    }
+  }, [latestResult?.trip_id, onFinalized]);
 
   const divider1 = <View key="d1" style={[styles.statDivider, { backgroundColor: colors.line }]} />;
   const divider2 = <View key="d2" style={[styles.statDivider, { backgroundColor: colors.line }]} />;
@@ -206,11 +216,6 @@ export function DriveScreen({ onOpenResults }: Props) {
               </View>,
             ]}
           </View>
-          {latestResult.reasons.length > 0 ? (
-            <Text style={[styles.reasonText, { color: colors.muted }]}>
-              {latestResult.reasons.map((reason) => translateDynamic(reason)).join(" \u00b7 ")}
-            </Text>
-          ) : null}
           <PrimaryButton
             label={t("open_trip_results")}
             onPress={onOpenResults}

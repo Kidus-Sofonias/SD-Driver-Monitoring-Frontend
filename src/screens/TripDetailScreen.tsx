@@ -596,9 +596,7 @@ export function TripDetailScreen({ onBack }: Props) {
               />
               <StatusPill label={`${t("confidence")} ${formatPercent(detail.confidence)}`} tone="neutral" />
             </View>
-            <Text style={[styles.copy, { color: colors.muted }]}>
-              {detail.reasons.length ? translateDynamic(detail.reasons[0]) : t("no_reasons_for_trip")}
-            </Text>
+
           </View>
         </View>
         <View style={[styles.metricsRow, !isWide ? styles.metricsStack : null]}>

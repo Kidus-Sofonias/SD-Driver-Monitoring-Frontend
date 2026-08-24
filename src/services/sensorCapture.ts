@@ -45,6 +45,9 @@ type DemoScenario = {
   speedNoiseMps?: number;
   profile: DemoTripProfile;
   progress: number;
+  /** Index into DEMO_ROUTES — retained so rollovers loop the same route
+   * instead of teleporting to a different city. */
+  routeIndex?: number;
 };
 
 // -----------------------------------------------------------------------
@@ -311,6 +314,7 @@ function createDemoScenario(): DemoScenario {
     route: DEMO_ROUTES[routeIndex] ?? DEMO_ROUTES[0],
     profile: pickDemoTripProfile(),
     progress: randomBetween(0.02, 0.12),
+    routeIndex,
   };
 }
 
@@ -421,6 +425,7 @@ export function generateMockSensorBurstForScenario(
       profile,
       progress: progressCursor,
       speedNoiseMps: speedNoise,
+      routeIndex: scenario.routeIndex,
     },
     endMs: start + SAMPLE_BURST_SIZE * stepMs,
   };
@@ -627,7 +632,18 @@ export class PhoneSensorCollector {
     // generate demo samples on web for the current active trip.
     if ((this.mode === "demo" || this.mode === "idle") && fallbackToDemo) {
       if (!this.demoScenario || this.demoScenario.progress >= 0.995) {
-        this.demoScenario = createDemoScenario();
+        // Loop the same route instead of picking a new random city.
+        const ri = this.demoScenario?.routeIndex;
+        if (ri != null && ri >= 0 && ri < DEMO_ROUTES.length) {
+          this.demoScenario = {
+            route: DEMO_ROUTES[ri],
+            profile: pickDemoTripProfile(),
+            progress: randomBetween(0.02, 0.06),
+            routeIndex: ri,
+          };
+        } else {
+          this.demoScenario = createDemoScenario();
+        }
       }
       const { samples: demoSamples, nextScenario, endMs } = generateMockSensorBurstForScenario(
         this.demoScenario,

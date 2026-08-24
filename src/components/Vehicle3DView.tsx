@@ -206,6 +206,27 @@ function GlbRoad({ speedMps, paused }: { speedMps?: number | null; paused?: bool
   }
 
   // Fallback: dark perception-style wireframe road with bright cyan lane lines.
+  return <FallbackRoad speedMps={speedMps} paused={paused} />;
+}
+
+// Dark perception-style wireframe road with scrolling center dashes.
+function FallbackRoad({ speedMps, paused }: { speedMps?: number | null; paused?: boolean }) {
+  const dashOffset = useRef(0);
+  const DASH_SPACING = 2.4;
+  const DASH_COUNT = 22;
+  const HALF = (DASH_COUNT * DASH_SPACING) / 2;
+  const groupRef = useRef<THREE.Group>(null);
+
+  useFrame((_, delta) => {
+    const dt = Math.min(0.05, delta);
+    if (!paused) {
+      dashOffset.current = (dashOffset.current + (speedMps ?? 0) * dt) % DASH_SPACING;
+    }
+    if (groupRef.current) {
+      groupRef.current.position.z = dashOffset.current;
+    }
+  });
+
   return (
     <group>
       {/* Dark ground plane */}
@@ -213,32 +234,34 @@ function GlbRoad({ speedMps, paused }: { speedMps?: number | null; paused?: bool
         <planeGeometry args={[40, 46]} />
         <meshStandardMaterial color="#0A1420" roughness={0.95} metalness={0.0} />
       </mesh>
-      {/* Road surface — dark with slight transparency */}
+      {/* Road surface */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.004, 0]}>
         <planeGeometry args={[10, 46]} />
         <meshBasicMaterial color="#0C1828" transparent opacity={0.8} />
       </mesh>
-      {/* Bright cyan lane edges — thick glowing lines like the image */}
+      {/* Bright cyan lane edges */}
       {[-4.0, -3.2, 3.2, 4.0].map((x) => (
         <mesh key={x} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.001, 0]}>
           <planeGeometry args={[0.18, 46]} />
           <meshBasicMaterial color="#00D4FF" transparent opacity={0.8} />
         </mesh>
       ))}
-      {/* Inner lane divider lines — thinner, dimmer */}
+      {/* Inner lane divider lines */}
       {[-1.6, 1.6].map((x) => (
         <mesh key={`inner-${x}`} rotation={[-Math.PI / 2, 0, 0]} position={[x, 0.001, 0]}>
           <planeGeometry args={[0.08, 46]} />
           <meshBasicMaterial color="#00AACC" transparent opacity={0.4} />
         </mesh>
       ))}
-      {/* Scrolling centre dashes — bright cyan */}
-      {Array.from({ length: 20 }).map((_, i) => (
-        <mesh key={i} position={[0, 0.003, -22.4 + i * 2.4]}>
-          <planeGeometry args={[0.16, 1.3]} />
-          <meshBasicMaterial color="#00D4FF" transparent opacity={0.6} />
-        </mesh>
-      ))}
+      {/* Scrolling centre dashes — scroll together with buildings */}
+      <group ref={groupRef}>
+        {Array.from({ length: DASH_COUNT }).map((_, i) => (
+          <mesh key={i} position={[0, 0.003, -HALF + i * DASH_SPACING]}>
+            <planeGeometry args={[0.16, 1.3]} />
+            <meshBasicMaterial color="#00D4FF" transparent opacity={0.6} />
+          </mesh>
+        ))}
+      </group>
     </group>
   );
 }
@@ -257,11 +280,13 @@ const WIREFRAME_COLORS = ["#00CCEE", "#0099BB", "#00AACC", "#00DDEE", "#008899"]
 function Cityscape({ speedMps, paused }: { speedMps?: number | null; paused?: boolean }) {
   const offset = useRef(0);
   const tiles = useRef<(THREE.Group | null)[]>([]);
+  const scanTime = useRef(0);
 
   useFrame((_, delta) => {
     const dt = Math.min(0.05, delta);
     if (!paused) {
       offset.current = (offset.current + (speedMps ?? 0) * dt) % ROAD_TILE;
+      scanTime.current += dt;
     }
     tiles.current.forEach((t, i) => {
       if (t) {
@@ -280,21 +305,26 @@ function Cityscape({ speedMps, paused }: { speedMps?: number | null; paused?: bo
           }}
         >
           {[-1, 1].map((side) => {
-            const count = 2 + Math.floor(seededRand(tile * 13 + side * 7) * 3);
+            /* 5-8 buildings per side per tile — dense enough for no gaps */
+            const count = 5 + Math.floor(seededRand(tile * 13 + side * 7) * 4);
             const boxes: React.ReactNode[] = [];
             for (let b = 0; b < count; b++) {
               const r1 = seededRand(tile * 31 + side * 17 + b * 11);
               const r2 = seededRand(tile * 47 + side * 23 + b * 19);
-              const h = 2.0 + r1 * 5.0;
-              const w = 2.0 + r2 * 2.2;
-              const x = side * (5.2 + r2 * 1.9);
+              const h = 1.5 + r1 * 5.0;
+              const w = 1.6 + r2 * 2.0;
+              const x = side * (5.0 + r2 * 1.8);
               const z = -ROAD_TILE / 2 + (b + 0.5) * (ROAD_TILE / count);
               const color = WIREFRAME_COLORS[Math.floor(seededRand(tile * 61 + b * 29) * WIREFRAME_COLORS.length)];
+              /* Scan line phase: offset per-building so they don't sync */
+              const phase = seededRand(tile * 100 + b * 50) * 10;
+              const scanY = ((scanTime.current + phase) % (h + 2)) - 1;
+              const clampedScanY = Math.max(-h / 2, Math.min(h / 2, scanY));
               boxes.push(
                 <group key={`${side}-${b}`} position={[x, h / 2, z]}>
                   {/* Wireframe box — edges only, translucent fill */}
                   <mesh>
-                    <boxGeometry args={[w, h, 2.6]} />
+                    <boxGeometry args={[w, h, 2.2]} />
                     <meshBasicMaterial
                       color={color}
                       wireframe
@@ -304,17 +334,17 @@ function Cityscape({ speedMps, paused }: { speedMps?: number | null; paused?: bo
                   </mesh>
                   {/* Solid outline edges for crisp wireframe look */}
                   <lineSegments>
-                    <edgesGeometry args={[new THREE.BoxGeometry(w, h, 2.6)]} />
+                    <edgesGeometry args={[new THREE.BoxGeometry(w, h, 2.2)]} />
                     <lineBasicMaterial color={color} transparent opacity={0.8} />
                   </lineSegments>
-                  {/* Scanning line effect — horizontal plane sweeping up the building */}
-                  <mesh position={[0, -h / 2 + ((Date.now() * 0.001 + seededRand(tile * 100 + b * 50) * 10) % h), 0]}>
+                  {/* Scanning line effect — smooth sweep via useFrame */}
+                  <mesh position={[0, clampedScanY, 0]}>
                     <planeGeometry args={[w * 1.02, 0.06]} />
                     <meshBasicMaterial color={color} transparent opacity={0.5} side={THREE.DoubleSide} />
                   </mesh>
                   {/* Ground footprint glow */}
                   <mesh position={[0, -h / 2 + 0.01, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-                    <planeGeometry args={[w + 0.3, 2.9]} />
+                    <planeGeometry args={[w + 0.3, 2.5]} />
                     <meshBasicMaterial color={color} transparent opacity={0.05} />
                   </mesh>
                 </group>
