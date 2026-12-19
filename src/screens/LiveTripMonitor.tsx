@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Dimensions, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { StatusPill } from "../components/StatusPill";
-import { Vehicle3DView } from "../components/Vehicle3DView";
 import { useI18n } from "../i18n";
 import * as api from "../lib/api";
-import { formatTimeAgo, titleCase } from "../lib/format";
+import { formatDateTime, formatTimeAgo, normalizedRiskLevel, riskTone, titleCase } from "../lib/format";
+import type { SensorCaptureMode } from "../services/sensorCapture";
 import { useApp } from "../state/AppContext";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
@@ -76,16 +76,6 @@ function routeDistanceKm(points: Array<{ lat: number; lon: number }>): number {
   return total;
 }
 
-function riskTone(riskLevel: string | undefined): "good" | "warn" | "bad" {
-  if (riskLevel === "low") {
-    return "good";
-  }
-  if (riskLevel === "medium") {
-    return "warn";
-  }
-  return "bad";
-}
-
 type Props = {
   onSync: () => void;
   onEndTrip: () => void;
@@ -104,7 +94,6 @@ export function LiveTripMonitor({ onSync, onEndTrip, busy }: Props) {
     queueDroppedCount,
     session,
     uploadedBurstCount,
-    vehicleProfile,
   } = useApp();
 
   const [viewMode, setViewMode] = useState<ViewMode>("glance");
@@ -277,7 +266,6 @@ export function LiveTripMonitor({ onSync, onEndTrip, busy }: Props) {
           onEndTrip={onEndTrip}
           busy={busy}
           hasUploadIssues={hasUploadIssues}
-          category={vehicleProfile?.category ?? null}
           telemetry={telemetry}
           routePoints={routePoints}
           weather={weather}
@@ -288,10 +276,10 @@ export function LiveTripMonitor({ onSync, onEndTrip, busy }: Props) {
       ) : (
         <DetailsView
           telemetry={telemetry}
-          category={vehicleProfile?.category ?? null}
           routePoints={routePoints}
           timeline={timeline}
           weather={weather}
+          captureMode={captureMode}
           score={score}
           riskLevel={riskLevel}
           totalQueued={totalQueued}
@@ -316,7 +304,6 @@ function GlanceView({
   onEndTrip,
   busy,
   hasUploadIssues,
-  category,
   telemetry,
   routePoints,
   weather,
@@ -333,7 +320,6 @@ function GlanceView({
   onEndTrip: () => void;
   busy: boolean;
   hasUploadIssues: boolean;
-  category: string | null;
   telemetry: TripTelemetry | null;
   routePoints: Array<{ lat: number; lon: number; ts: string; speed_mps?: number | null; accuracy_m?: number | null }>;
   weather: WeatherPayload | null;
@@ -349,8 +335,6 @@ function GlanceView({
   const hasFix = lat != null && lon != null;
   const longAccel = latest?.longitudinal_accel_mps2;
   const accelMag = latest?.accel_mag_mps2;
-  const { width: winWidth, height: winHeight } = Dimensions.get("window");
-  const [expanded3d, setExpanded3d] = useState(false);
   // Filter route to only show traveled points (at or before current telemetry time).
   const latestTs = latest?.ts ? new Date(latest.ts).getTime() : 0;
   const traveledPoints = useMemo(() => {
@@ -363,109 +347,6 @@ function GlanceView({
 
   return (
     <>
-      {/* Live 3D vehicle */}
-      <Card>
-        <View style={styles.cardHeader}>
-          <View>
-            <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("vehicle_3d")}</Text>
-            <Text style={[styles.title, { color: colors.heading }]}>{t("live_vehicle_motion")}</Text>
-          </View>
-          <View style={styles.headerActions}>
-            <StatusPill label={translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))} tone="neutral" />
-            <Pressable
-              onPress={() => setExpanded3d(true)}
-              style={[styles.expandBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
-              accessibilityRole="button"
-            >
-              <Text style={[styles.expandLabel, { color: colors.heading }]}>⤢</Text>
-            </Pressable>
-          </View>
-        </View>
-        <View style={styles.vehicleStage}>
-          <Vehicle3DView
-            category={category}
-            speedMps={latest?.speed_mps}
-            longitudinalAccel={latest?.longitudinal_accel_mps2}
-            lateralAccel={latest?.lateral_accel_mps2}
-            verticalAccel={latest?.vertical_accel_mps2}
-            width={winWidth - 48}
-            showHud
-          />
-        </View>
-        {/* Fullscreen 3D overlay */}
-        {expanded3d ? (
-          <View style={[styles.fullscreenOverlay, { backgroundColor: "#0A1420" }]}>
-            <View style={styles.fullscreenHeader}>
-              <View>
-                <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>LIVE 3D</Text>
-                <Text style={[styles.fullscreenTitle, { color: colors.heading }]}>
-                  {translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))}
-                </Text>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Text style={{ fontSize: 28, fontWeight: "900", color: "#0D3B5C", fontFamily: fontFamily.display }}>
-                  {kmh(latest?.speed_mps)}
-                </Text>
-                <Text style={{ fontSize: 12, color: "#00D4FF", fontWeight: "700" }}>km/h</Text>
-                <Pressable
-                  onPress={() => setExpanded3d(false)}
-                  style={[styles.expandBtn, { backgroundColor: "rgba(0,0,0,0.1)", borderColor: "rgba(30,144,200,0.3)" }]}
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.expandLabel, { color: "#E8ECF0" }]}>✕</Text>
-                </Pressable>
-              </View>
-            </View>
-            <View style={styles.fullscreenStage}>
-              <Vehicle3DView
-                category={category}
-                speedMps={latest?.speed_mps}
-                longitudinalAccel={latest?.longitudinal_accel_mps2}
-                lateralAccel={latest?.lateral_accel_mps2}
-                verticalAccel={latest?.vertical_accel_mps2}
-                width={Math.min(winWidth - 16, 1400)}
-                height={Math.round(Math.min(winWidth - 16, 1400) * 0.5625)}
-                showHud
-              />
-            </View>
-            {/* PiP map overlay */}
-            {hasFix && traveledPoints.length >= 2 ? (
-              <View style={styles.pipMap}>
-                <View style={[styles.pipMapHeader, { backgroundColor: "rgba(10,20,32,0.9)", borderColor: "rgba(0,212,255,0.2)" }]}>
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: "#00D4FF", letterSpacing: 0.6, textTransform: "uppercase" }}>MAP</Text>
-                </View>
-                <RoutePreview
-                  points={traveledPoints}
-                  height={180}
-                  showLegend={false}
-                  currentPoint={latest?.lat != null && latest?.lon != null ? { lat: latest.lat, lon: latest.lon } : null}
-                />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-        <View style={styles.tileRow}>
-          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-            <Text style={[styles.tileLabel, { color: colors.muted }]}>Pitch</Text>
-            <Text style={[styles.tileValue, { color: colors.heading }]}>
-              {longAccel != null ? `${longAccel.toFixed(1)} m/s²` : "--"}
-            </Text>
-          </View>
-          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-            <Text style={[styles.tileLabel, { color: colors.muted }]}>Lateral</Text>
-            <Text style={[styles.tileValue, { color: colors.heading }]}>
-              {latest?.lateral_accel_mps2 != null ? `${latest.lateral_accel_mps2.toFixed(1)} m/s²` : "--"}
-            </Text>
-          </View>
-          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-            <Text style={[styles.tileLabel, { color: colors.muted }]}>Vertical</Text>
-            <Text style={[styles.tileValue, { color: colors.heading }]}>
-              {latest?.vertical_accel_mps2 != null ? `${latest.vertical_accel_mps2.toFixed(1)} m/s²` : "--"}
-            </Text>
-          </View>
-        </View>
-      </Card>
-
       {/* Speed + telemetry */}
       <Card>
         <StatusPill label={t("trip_in_progress")} tone="good" />
@@ -538,7 +419,7 @@ function GlanceView({
           <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("live_score")}</Text>
           <View style={styles.scoreRow}>
             <Text style={[styles.scoreValue, { color: colors.heading }]}>{score}</Text>
-            <StatusPill label={translateDynamic(riskLevel ?? "unknown")} tone={riskTone(riskLevel)} />
+            <StatusPill label={translateDynamic(titleCase(normalizedRiskLevel(riskLevel)))} tone={riskTone(riskLevel)} />
           </View>
         </Card>
       ) : null}
@@ -587,10 +468,10 @@ function GlanceView({
 
 function DetailsView({
   telemetry,
-  category,
   routePoints,
   timeline,
   weather,
+  captureMode,
   score,
   riskLevel,
   totalQueued,
@@ -601,10 +482,10 @@ function DetailsView({
   busy,
 }: {
   telemetry: TripTelemetry | null;
-  category: string | null;
   routePoints: Array<{ lat: number; lon: number; ts: string; speed_mps?: number | null; accuracy_m?: number | null }>;
   timeline: LiveAlertMessage[];
   weather: WeatherPayload | null;
+  captureMode: SensorCaptureMode;
   score: number | undefined;
   riskLevel: string | undefined;
   totalQueued: number;
@@ -623,9 +504,6 @@ function DetailsView({
   const accelMag = latest?.accel_mag_mps2;
   const longAccel = latest?.longitudinal_accel_mps2;
   const counts = telemetry?.event_counts ?? {};
-  const [expanded, setExpanded] = useState(false);
-  const { width: winWidth, height: winHeight } = Dimensions.get("window");
-  const expandedSize = Math.min(winWidth - 16, 640);
   // Filter to only traveled path — hide future route points.
   const latestTs = latest?.ts ? new Date(latest.ts).getTime() : 0;
   const traveledPoints = useMemo(() => {
@@ -638,109 +516,6 @@ function DetailsView({
 
   return (
     <>
-      {/* Phase 4/6: live 3D vehicle driven by the latest telemetry. */}
-      <Card>
-        <View style={styles.cardHeader}>
-          <View>
-            <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("vehicle_3d")}</Text>
-            <Text style={[styles.title, { color: colors.heading }]}>{t("live_vehicle_motion")}</Text>
-          </View>
-          <View style={styles.headerActions}>
-            <StatusPill label={translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))} tone="neutral" />
-            <Pressable
-              onPress={() => setExpanded(true)}
-              style={[styles.expandBtn, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}
-              accessibilityRole="button"
-            >
-              <Text style={[styles.expandLabel, { color: colors.heading }]}>⤢</Text>
-            </Pressable>
-          </View>
-        </View>
-        <View style={styles.vehicleStage}>
-          <Vehicle3DView
-            category={category}
-            speedMps={latest?.speed_mps}
-            longitudinalAccel={latest?.longitudinal_accel_mps2}
-            lateralAccel={latest?.lateral_accel_mps2}
-            verticalAccel={latest?.vertical_accel_mps2}
-            width={Math.min(winWidth - 64, 380)}
-            showHud
-          />
-        </View>
-
-        {/* Fullscreen expanded 3D stage — YouTube-style with PiP map. */}
-        {expanded ? (
-          <View style={[styles.fullscreenOverlay, { backgroundColor: "#0A1420" }]}>
-            <View style={styles.fullscreenHeader}>
-              <View>
-                <Text style={[styles.eyebrow, { color: "#00D4FF" }]}>LIVE 3D</Text>
-                <Text style={[styles.fullscreenTitle, { color: colors.heading }]}>
-                  {translateDynamic(titleCase(category?.replace(/_/g, " ") || "unknown"))}
-                </Text>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Text style={{ fontSize: 28, fontWeight: "900", color: "#0D3B5C", fontFamily: fontFamily.display }}>
-                  {kmh(latest?.speed_mps)}
-                </Text>
-                <Text style={{ fontSize: 12, color: "#00D4FF", fontWeight: "700" }}>km/h</Text>
-                <Pressable
-                  onPress={() => setExpanded(false)}
-                  style={[styles.expandBtn, { backgroundColor: "rgba(0,0,0,0.1)", borderColor: "rgba(30,144,200,0.3)" }]}
-                  accessibilityRole="button"
-                >
-                  <Text style={[styles.expandLabel, { color: "#E8ECF0" }]}>✕</Text>
-                </Pressable>
-              </View>
-            </View>
-            <View style={styles.fullscreenStage}>
-              <Vehicle3DView
-                category={category}
-                speedMps={latest?.speed_mps}
-                longitudinalAccel={latest?.longitudinal_accel_mps2}
-                lateralAccel={latest?.lateral_accel_mps2}
-                verticalAccel={latest?.vertical_accel_mps2}
-                width={Math.min(winWidth - 16, 1400)}
-                height={Math.round(Math.min(winWidth - 16, 1400) * 0.5625)}
-                showHud
-              />
-            </View>
-            {/* PiP map overlay — bottom-right */}
-            {hasFix && traveledPoints.length >= 2 ? (
-              <View style={styles.pipMap}>
-                <View style={[styles.pipMapHeader, { backgroundColor: "rgba(10,20,32,0.9)", borderColor: "rgba(0,212,255,0.2)" }]}>
-                  <Text style={{ fontSize: 10, fontWeight: "700", color: "#00D4FF", letterSpacing: 0.6, textTransform: "uppercase" }}>MAP</Text>
-                </View>
-                <RoutePreview
-                  points={traveledPoints}
-                  height={180}
-                  currentPoint={latest?.lat != null && latest?.lon != null ? { lat: latest.lat, lon: latest.lon } : null}
-                />
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-        <View style={styles.tileRow}>
-          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-            <Text style={[styles.tileLabel, { color: colors.muted }]}>Pitch</Text>
-            <Text style={[styles.tileValue, { color: colors.heading }]}>
-              {latest?.longitudinal_accel_mps2 != null ? `${latest.longitudinal_accel_mps2.toFixed(1)} m/s²` : "--"}
-            </Text>
-          </View>
-          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-            <Text style={[styles.tileLabel, { color: colors.muted }]}>Lateral</Text>
-            <Text style={[styles.tileValue, { color: colors.heading }]}>
-              {latest?.lateral_accel_mps2 != null ? `${latest.lateral_accel_mps2.toFixed(1)} m/s²` : "--"}
-            </Text>
-          </View>
-          <View style={[styles.tile, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-            <Text style={[styles.tileLabel, { color: colors.muted }]}>Vertical</Text>
-            <Text style={[styles.tileValue, { color: colors.heading }]}>
-              {latest?.vertical_accel_mps2 != null ? `${latest.vertical_accel_mps2.toFixed(1)} m/s²` : "--"}
-            </Text>
-          </View>
-        </View>
-      </Card>
-
       <Card>
         <View style={styles.cardHeader}>
           <View>
@@ -749,6 +524,12 @@ function DetailsView({
           </View>
           <StatusPill label={`${t("distance_km")} ${distanceKm.toFixed(1)} km`} tone="neutral" />
         </View>
+        <Text style={[styles.caption, { color: colors.muted }]}>
+          {`${t("data_source")}: ${captureMode === "live" ? t("device_sensor_data") : translateDynamic("unknown")}`}
+        </Text>
+        <Text style={[styles.caption, { color: colors.muted }]}>
+          {`${t("last_sample")}: ${latest?.ts ? formatDateTime(latest.ts) : translateDynamic("unknown")}`}
+        </Text>
         <View style={styles.compactRow}>
           {[
             <View key="s1" style={styles.stat}>
@@ -804,7 +585,7 @@ function DetailsView({
         <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("live_score")}</Text>
         <View style={styles.scoreRow}>
           <Text style={[styles.scoreValue, { color: colors.heading }]}>{score !== undefined ? score : "--"}</Text>
-          <StatusPill label={translateDynamic(riskLevel ?? "unknown")} tone={riskTone(riskLevel)} />
+          <StatusPill label={translateDynamic(titleCase(normalizedRiskLevel(riskLevel)))} tone={riskTone(riskLevel)} />
         </View>
         <Text style={[styles.caption, { color: colors.muted }]}>{t("provisional_score")}</Text>
       </Card>
@@ -860,9 +641,9 @@ function DetailsView({
               </Text>
             </View>
           </View>
-          {weather.forecast.length > 0 ? (
+          {(weather.forecast?.length ?? 0) > 0 ? (
             <View style={styles.forecastRow}>
-              {weather.forecast.map((day) => (
+              {(weather.forecast ?? []).map((day: { date: string; [key: string]: any }) => (
                 <View key={day.date} style={styles.forecastDay}>
                   <Text style={[styles.forecastLabel, { color: colors.muted }]}>
                     {new Date(day.date + "T00:00:00").toLocaleDateString(undefined, { weekday: "short" })}
@@ -877,6 +658,15 @@ function DetailsView({
               ))}
             </View>
           ) : null}
+          <View style={styles.weatherContext}>
+            <Text style={[styles.caption, { color: colors.muted }]}>
+              {t("weather_provider", { source: weather.source ? titleCase(weather.source) : translateDynamic("unknown") })}
+            </Text>
+            <Text style={[styles.caption, { color: colors.muted }]}>{t("weather_at_latest_location")}</Text>
+            <Text style={[styles.caption, { color: colors.muted }]}>
+              {`${t("weather_observed_at")}: ${weather.current.ts ? `${weather.current.ts}${weather.timezone ? ` ${weather.timezone}` : ""}` : translateDynamic("unknown")}`}
+            </Text>
+          </View>
         </Card>
       ) : null}
 
@@ -887,7 +677,7 @@ function DetailsView({
           <View style={styles.counterRow}>
             {Object.entries(counts).map(([eventType, count]) => (
               <View key={eventType} style={[styles.counterChip, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-                <Text style={[styles.counterValue, { color: colors.highRisk }]}>{count}</Text>
+                <Text style={[styles.counterValue, { color: colors.highRisk }]}>{String(count)}</Text>
                 <Text style={[styles.counterLabel, { color: colors.muted }]} numberOfLines={1}>
                   {translateDynamic(titleCase(eventType.replace(/_/g, " ")))}
                 </Text>
@@ -1079,6 +869,10 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.body,
     lineHeight: 18,
   },
+  weatherContext: {
+    gap: spacing.xs,
+    marginTop: spacing.sm,
+  },
   forecastRow: {
     flexDirection: "row",
     gap: spacing.sm,
@@ -1130,89 +924,6 @@ const styles = StyleSheet.create({
   },
   listStack: {
     gap: spacing.sm,
-  },
-  vehicleStage: {
-    alignItems: "center",
-    marginVertical: spacing.sm,
-  },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  expandBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: radius.pill,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  expandLabel: {
-    fontSize: 16,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-  },
-  fullscreenOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 1000,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: spacing.md,
-    padding: spacing.md,
-  },
-  fullscreenHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    width: "100%",
-    maxWidth: 640,
-  },
-  fullscreenTitle: {
-    fontSize: type.body,
-    fontWeight: "800",
-    fontFamily: fontFamily.heading,
-  },
-  fullscreenStage: {
-    alignItems: "center",
-  },
-  fullscreenBody: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    justifyContent: "center",
-    alignItems: "flex-start",
-    gap: spacing.lg,
-    width: "100%",
-    maxWidth: 1080,
-  },
-  fullscreenMap: {
-    flex: 1,
-    minWidth: 280,
-    maxWidth: 420,
-    gap: spacing.sm,
-  },
-  fullscreenHint: {
-    fontSize: type.caption,
-    fontFamily: fontFamily.body,
-  },
-  pipMap: {
-    position: "absolute",
-    bottom: 100,
-    right: 16,
-    width: 220,
-    borderRadius: radius.md,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(0,212,255,0.25)",
-  },
-  pipMapHeader: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderBottomWidth: 1,
   },
   timelineRow: {
     borderWidth: 1,

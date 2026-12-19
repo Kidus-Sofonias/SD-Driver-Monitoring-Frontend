@@ -1,5 +1,5 @@
 import React, { PropsWithChildren, useEffect, useRef } from "react";
-import { Animated, Easing, StyleProp, ViewStyle } from "react-native";
+import { Animated, Easing, StyleProp, TextStyle, ViewStyle } from "react-native";
 
 type RevealProps = PropsWithChildren<{
   delay?: number;
@@ -16,6 +16,76 @@ type FloatingOrbProps = {
   yRange?: [number, number];
   scaleRange?: [number, number];
 };
+
+type ShimmerTextProps = PropsWithChildren<{
+  color: string;
+  duration?: number;
+  style?: StyleProp<TextStyle>;
+}>;
+
+type SuccessCheckProps = {
+  checked: boolean;
+  color: string;
+  size?: number;
+};
+
+export function ShimmerText({ children, color, duration = 1500, style }: ShimmerTextProps) {
+  const progress = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const animation = Animated.loop(
+      Animated.sequence([
+        Animated.timing(progress, { toValue: 1, duration, easing: Easing.inOut(Easing.ease), useNativeDriver: false }),
+        Animated.timing(progress, { toValue: 0, duration, easing: Easing.inOut(Easing.ease), useNativeDriver: false }),
+      ])
+    );
+    animation.start();
+    return () => animation.stop();
+  }, [duration, progress]);
+
+  const glow = progress.interpolate({ inputRange: [0, 1], outputRange: [0, 7] });
+  return (
+    <Animated.Text
+      style={[
+        style,
+        {
+          textShadowColor: color,
+          textShadowOffset: { width: 0, height: 0 },
+          textShadowRadius: glow,
+        },
+      ]}
+    >
+      {children}
+    </Animated.Text>
+  );
+}
+
+export function SuccessCheck({ checked, color, size = 18 }: SuccessCheckProps) {
+  const scale = useRef(new Animated.Value(checked ? 1 : 0)).current;
+
+  useEffect(() => {
+    if (checked) {
+      Animated.spring(scale, { toValue: 1, damping: 11, stiffness: 240, useNativeDriver: false }).start();
+    } else {
+      Animated.timing(scale, { toValue: 0, duration: 100, useNativeDriver: false }).start();
+    }
+  }, [checked, scale]);
+
+  return (
+    <Animated.Text
+      style={{
+        color,
+        fontSize: size,
+        lineHeight: size + 4,
+        fontWeight: "900",
+        opacity: scale,
+        transform: [{ scale }],
+      }}
+    >
+      {checked ? "✓" : ""}
+    </Animated.Text>
+  );
+}
 
 export function Reveal({
   children,

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Animated, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Image, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import * as Location from "expo-location";
 
 import { AuthScreen } from "./AuthScreen";
 import { AdminDashboardScreen } from "./AdminDashboardScreen";
@@ -14,11 +15,10 @@ import { ReviewScreen } from "./ReviewScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import { TripsScreen } from "./TripsScreen";
 import { VehicleSetupScreen } from "./VehicleSetupScreen";
-import { Card } from "../components/Card";
-import { Reveal } from "../components/Motion";
-import { PrimaryButton } from "../components/PrimaryButton";
+import { MorphingNavigation, type MorphNavItem } from "../components/MorphingNavigation";
+import { FeedbackModal } from "../components/FeedbackModal";
+import { ShimmerText } from "../components/Motion";
 import { useI18n } from "../i18n";
-import { displayNameFromEmail } from "../lib/format";
 import type { AdminDriver } from "../types/api";
 import { useApp } from "../state/AppContext";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
@@ -28,7 +28,7 @@ type TabKey = "dashboard" | "drive" | "results" | "trips" | "tripDetail" | "revi
 
 export function SafeDrivingApp() {
   const colors = useThemeColors();
-  const { t, languageMode, translateDynamic } = useI18n();
+  const { t } = useI18n();
   const {
     booting,
     clearError,
@@ -36,17 +36,12 @@ export function SafeDrivingApp() {
     clearSelectedReview,
     clearSelectedTripDetail,
     error,
-    healthLabel,
     loadAdminDriver,
     loadReview,
     loadTripDetail,
     selectedAdminDriver,
     session,
-    setLanguageMode,
-    setThemeMode,
-    signOut,
     startTrip,
-    themeMode,
     vehicleProfile,
     vehicleProfileLoading,
   } = useApp();
@@ -54,18 +49,17 @@ export function SafeDrivingApp() {
   // Phase 3: drivers must pick a vehicle once before entering the app; the
   // gate clears as soon as a profile exists (admins skip onboarding).
   const needsVehicleOnboarding = Boolean(
-    session && !isAdmin && vehicleProfile === null && !vehicleProfileLoading
+    session && !isAdmin && !vehicleProfileLoading &&
+    (vehicleProfile === null || (vehicleProfile.onboarding_version ?? 0) < 2)
   );
   const [tab, setTab] = useState<TabKey>("dashboard");
   const [adminReturnTab, setAdminReturnTab] = useState<"review" | "drivers" | "dashboard" | "driverDetail" | "trips" | "partners">("review");
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [navigationExpanded, setNavigationExpanded] = useState(false);
   const [pageError, setPageError] = useState<string | null>(null);
   const [pageErrorSource, setPageErrorSource] = useState<string | null>(null);
-  const drawerTranslate = useRef(new Animated.Value(-320)).current;
-  const drawerScrollRef = useRef<ScrollView | null>(null);
+  const [permissionRevision, setPermissionRevision] = useState(0);
   const pageScrollRef = useRef<ScrollView | null>(null);
   const previousUserIdRef = useRef<string | null>(null);
-  const errorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activePageKey = session ? tab : "auth";
   const tabs: Array<{ key: TabKey; label: string }> = isAdmin
     ? [
@@ -83,6 +77,8 @@ export function SafeDrivingApp() {
         { key: "trips", label: t("trip_history") },
         { key: "settings", label: t("settings") }
       ];
+  const primaryTabKeys: TabKey[] = isAdmin ? ["dashboard", "trips", "review"] : ["dashboard", "drive", "trips"];
+  const primaryTabs = tabs.filter((item) => primaryTabKeys.includes(item.key));
 
   useEffect(() => {
     if (isAdmin && tab !== "dashboard" && tab !== "review" && tab !== "settings" && tab !== "tripDetail" && tab !== "drivers" && tab !== "driverDetail" && tab !== "trips" && tab !== "partners") {
@@ -107,7 +103,7 @@ export function SafeDrivingApp() {
     if (previousUserIdRef.current !== currentUserId) {
       setTab("dashboard");
       setAdminReturnTab("review");
-      setMenuOpen(false);
+      setNavigationExpanded(false);
       clearSelectedReview();
       clearSelectedTripDetail();
       clearSelectedAdminDriver();
@@ -116,27 +112,8 @@ export function SafeDrivingApp() {
   }, [clearSelectedAdminDriver, clearSelectedReview, clearSelectedTripDetail, session?.user.id]);
 
   useEffect(() => {
-    Animated.timing(drawerTranslate, {
-      toValue: menuOpen ? 0 : -320,
-      duration: 220,
-      useNativeDriver: false,
-    }).start();
-  }, [drawerTranslate, menuOpen]);
-
-  useEffect(() => {
     pageScrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
-    if (!menuOpen) {
-      drawerScrollRef.current?.scrollTo({ x: 0, y: 0, animated: false });
-    }
-  }, [activePageKey, menuOpen]);
-
-  useEffect(() => {
-    return () => {
-      if (errorTimerRef.current) {
-        clearTimeout(errorTimerRef.current);
-      }
-    };
-  }, []);
+  }, [activePageKey]);
 
   useEffect(() => {
     if (!error) {
@@ -144,24 +121,11 @@ export function SafeDrivingApp() {
     }
     setPageError(error);
     setPageErrorSource(activePageKey);
-    if (errorTimerRef.current) {
-      clearTimeout(errorTimerRef.current);
-    }
-    errorTimerRef.current = setTimeout(() => {
-      setPageError(null);
-      setPageErrorSource(null);
-      clearError();
-      errorTimerRef.current = null;
-    }, 5000);
   }, [activePageKey, clearError, error]);
 
   useEffect(() => {
     if (!pageError || !pageErrorSource || pageErrorSource === activePageKey) {
       return;
-    }
-    if (errorTimerRef.current) {
-      clearTimeout(errorTimerRef.current);
-      errorTimerRef.current = null;
     }
     setPageError(null);
     setPageErrorSource(null);
@@ -169,9 +133,48 @@ export function SafeDrivingApp() {
   }, [activePageKey, clearError, pageError, pageErrorSource]);
 
   async function handleStartTrip() {
+    if (Platform.OS !== "web") {
+      let permission: Awaited<ReturnType<typeof Location.getForegroundPermissionsAsync>>;
+      try {
+        permission = await Location.getForegroundPermissionsAsync();
+      } catch {
+        setPermissionRevision((revision) => revision + 1);
+        setTab("drive");
+        return;
+      }
+      if (!permission.granted) {
+        if (!permission.canAskAgain) {
+          setPermissionRevision((revision) => revision + 1);
+          setTab("drive");
+          return;
+        }
+        Alert.alert(t("location"), t("location_access_intro"), [
+          { text: t("cancel"), style: "cancel", onPress: () => setTab("drive") },
+          { text: t("allow_location"), onPress: () => void requestLocationAndStartTrip() },
+        ]);
+        return;
+      }
+    }
     await startTrip();
     setTab("drive");
-    setMenuOpen(false);
+  }
+
+  async function requestLocationAndStartTrip() {
+    let permission: Awaited<ReturnType<typeof Location.requestForegroundPermissionsAsync>>;
+    try {
+      permission = await Location.requestForegroundPermissionsAsync();
+    } catch {
+      setPermissionRevision((revision) => revision + 1);
+      setTab("drive");
+      return;
+    }
+    if (!permission.granted) {
+      setPermissionRevision((revision) => revision + 1);
+      setTab("drive");
+      return;
+    }
+    await startTrip();
+    setTab("drive");
   }
 
   async function handleOpenTripDetail(tripId: string) {
@@ -181,7 +184,6 @@ export function SafeDrivingApp() {
     // Navigate immediately for instant feedback, then load data in background
     setAdminReturnTab(tab === "driverDetail" ? "driverDetail" : tab === "review" ? "review" : "trips");
     setTab("tripDetail");
-    setMenuOpen(false);
 
     if (isAdmin) {
       if (tab === "driverDetail") {
@@ -200,14 +202,12 @@ export function SafeDrivingApp() {
     clearSelectedReview();
     setAdminReturnTab("review");
     setTab("tripDetail");
-    setMenuOpen(false);
     await loadReview(tripId);
   }
 
   async function handleOpenAdminDriver(driver: AdminDriver) {
     // Navigate immediately for instant feedback
     setTab("driverDetail");
-    setMenuOpen(false);
     // Don't clear selectedAdminDriver here — a useEffect auto-navigates away when it's null.
     // Keep old driver visible while loading new data (loadAdminDriver overwrites it).
     await loadAdminDriver(driver);
@@ -222,7 +222,6 @@ export function SafeDrivingApp() {
     if (nextTab !== "drivers" && nextTab !== "driverDetail") {
       clearSelectedAdminDriver();
     }
-    setMenuOpen(false);
   }
 
   const pageTitle = useMemo(() => {
@@ -240,12 +239,15 @@ export function SafeDrivingApp() {
     }
     return tabs.find((item) => item.key === tab)?.label || t("safe_driving");
   }, [tab, tabs, t]);
+  const selectedTabForNavigation: TabKey = tab === "tripDetail" ? (isAdmin ? adminReturnTab === "driverDetail" ? "drivers" : adminReturnTab : "trips") : tab === "driverDetail" ? "drivers" : tab === "vehicleSetup" ? "settings" : tab;
+  const navigationItems: MorphNavItem[] = tabs.map((item) => ({ key: item.key, label: item.label, icon: item.key === "dashboard" ? "home" : item.key === "drive" ? "drive" : item.key === "results" ? "results" : item.key === "trips" ? "trips" : item.key === "drivers" ? "drivers" : item.key === "review" ? "review" : item.key === "partners" ? "partners" : "settings" }));
+  const primaryNavigationItems = primaryTabs.map((item) => navigationItems.find((navItem) => navItem.key === item.key)!);
 
   let content = isAdmin
     ? <AdminDashboardScreen onOpenReview={() => setTab("review")} onOpenTrip={handleOpenTripDetail} />
     : <DashboardScreen onOpenDrive={() => setTab("drive")} onOpenResults={() => setTab("results")} onOpenTrip={handleOpenTripDetail} onStartTrip={handleStartTrip} />;
   if (tab === "drive") {
-    content = <DriveScreen onOpenResults={() => setTab("results")} onFinalized={handleOpenTripDetail} />;
+    content = <DriveScreen key={permissionRevision} onStartTrip={() => void handleStartTrip()} onOpenResults={() => setTab("results")} onFinalized={handleOpenTripDetail} />;
   } else if (tab === "results") {
     content = <ResultsScreen />;
   } else if (tab === "trips") {
@@ -272,354 +274,73 @@ export function SafeDrivingApp() {
     return (
       <View style={[styles.centered, { backgroundColor: colors.canvas }]}>
         <ActivityIndicator color={colors.accentStrong} size="large" />
-        <Text style={[styles.bootText, { color: colors.text }]}>{t("loading_app")}</Text>
+        <ShimmerText color={colors.accentStrong} style={[styles.bootText, { color: colors.text }]}>{t("loading_app")}</ShimmerText>
       </View>
     );
   }
 
   return (
     <View style={[styles.root, { backgroundColor: colors.canvas }]}>
-      {menuOpen && !needsVehicleOnboarding ? <Pressable style={styles.drawerScrim} onPress={() => setMenuOpen(false)} /> : null}
-
-      {session && !needsVehicleOnboarding ? (
-        <Animated.View
-          style={[
-            styles.drawer,
-            {
-              backgroundColor: colors.canvas,
-              transform: [{ translateX: drawerTranslate }],
-            },
-          ]}
-        >
-          <Card style={styles.drawerCard}>
-            <ScrollView
-              ref={drawerScrollRef}
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.drawerScrollContent}
-              style={styles.drawerScroll}
-            >
-            <View style={[styles.profilePanel, { backgroundColor: colors.darkSurface }]}>
-              <Text style={styles.profileEyebrow}>{t("signed_in_as")}</Text>
-              <Text style={styles.profileName}>{displayNameFromEmail(session.user.email)}</Text>
-              <Text style={styles.profileRole}>{translateDynamic(session.user.role)}</Text>
-              <Text style={styles.profileRole}>{session.user.email}</Text>
-              <View style={styles.healthPill}>
-                <Text style={styles.healthPillText}>{healthLabel}</Text>
-              </View>
-            </View>
-            <View style={[styles.brandPanel, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-              <Text style={[styles.brandLabel, { color: colors.muted }]}>{t("workspace")}</Text>
-              <Text style={[styles.brandTitle, { color: colors.heading }]}>{t("safe_driving")}</Text>
-              <Text style={[styles.brandMeta, { color: colors.muted }]}>{t("app_tagline")}</Text>
-            </View>
-
-            <View style={styles.navList}>
-              {tabs.filter((item) => item.key !== "tripDetail" && item.key !== "driverDetail").map((item) => (
-                <Pressable
-                  key={item.key}
-                  onPress={() => navigate(item.key)}
-                  style={[
-                    styles.sideNavButton,
-                    {
-                      backgroundColor: tab === item.key ? colors.accent : colors.panelRaised,
-                      borderColor: tab === item.key ? colors.accentStrong : colors.line,
-                    },
-                  ]}
-                >
-                  <Text style={[styles.sideNavLabel, { color: tab === item.key ? colors.accentStrong : colors.text }]}>{item.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <View style={styles.drawerFooter}>
-              <Text style={[styles.drawerSectionLabel, { color: colors.muted }]}>{t("theme")}</Text>
-              <View style={styles.themeRow}>
-                <PrimaryButton label={t("light")} onPress={() => setThemeMode("light")} variant={themeMode === "light" ? "primary" : "secondary"} />
-                <PrimaryButton label={t("dark")} onPress={() => setThemeMode("dark")} variant={themeMode === "dark" ? "primary" : "secondary"} />
-              </View>
-              <Text style={[styles.drawerSectionLabel, { color: colors.muted }]}>{t("language")}</Text>
-              <View style={styles.themeRow}>
-                <PrimaryButton label={t("english")} onPress={() => setLanguageMode("en")} variant={languageMode === "en" ? "primary" : "secondary"} />
-                <PrimaryButton label={t("amharic")} onPress={() => setLanguageMode("am")} variant={languageMode === "am" ? "primary" : "secondary"} />
-                <PrimaryButton label={t("oromo")} onPress={() => setLanguageMode("om")} variant={languageMode === "om" ? "primary" : "secondary"} />
-              </View>
-              <PrimaryButton label={t("sign_out")} onPress={signOut} variant="danger" />
-            </View>
-            </ScrollView>
-          </Card>
-        </Animated.View>
-      ) : null}
-
       <ScrollView
         ref={pageScrollRef}
         style={styles.pageScroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
       >
         <View style={styles.pageContainer}>
-          {pageError ? (
-            <Pressable
-              style={[
-                styles.errorBanner,
-                { backgroundColor: "#FCE7E9", borderColor: "#F4C7CB" },
-              ]}
-              onPress={() => {
-                if (errorTimerRef.current) {
-                  clearTimeout(errorTimerRef.current);
-                  errorTimerRef.current = null;
-                }
-                setPageError(null);
-                setPageErrorSource(null);
-                clearError();
-              }}
-            >
-              <Text
-                style={[styles.errorText, { color: colors.highRisk }]}
-                numberOfLines={4}
-                ellipsizeMode="tail"
-              >
-                {pageError}
-              </Text>
-            </Pressable>
-          ) : null}
-
           {!session ? (
             <AuthScreen />
           ) : needsVehicleOnboarding ? (
             <VehicleSetupScreen onDone={() => setTab("dashboard")} />
           ) : (
             <View style={styles.shell}>
-              <Reveal delay={40}>
-                <View style={[styles.topBar, { backgroundColor: colors.panel, borderColor: colors.line }]}>
-                  <Pressable onPress={() => setMenuOpen(true)} style={[styles.burgerButton, { borderColor: colors.line, backgroundColor: colors.panelRaised }]}>
-                    <View style={[styles.burgerLine, { backgroundColor: colors.heading }]} />
-                    <View style={[styles.burgerLine, { backgroundColor: colors.heading }]} />
-                    <View style={[styles.burgerLine, { backgroundColor: colors.heading }]} />
-                  </Pressable>
-                  <View style={styles.topBarCopy}>
-                    <Text style={[styles.topBarEyebrow, { color: colors.muted }]}>{t("safe_driving")}</Text>
-                    <Text style={[styles.topBarTitle, { color: colors.heading }]}>{pageTitle}</Text>
-                    <Text style={[styles.topBarMeta, { color: colors.muted }]}>{session.user.email}</Text>
-                  </View>
+              <View style={[styles.topBar, { backgroundColor: colors.panel, borderColor: colors.line }]}>
+                <Image source={require("../../assets/icon.png")} style={styles.topBrandMark} accessibilityLabel="Drive Pulse logo" />
+                <View style={styles.topBarCopy}>
+                  <Text style={[styles.topBarEyebrow, { color: colors.accentStrong }]}>{isAdmin ? t("admin_ops") : t("driver_account")}</Text>
+                  <Text style={[styles.topBarTitle, { color: colors.heading }]}>{pageTitle}</Text>
                 </View>
-              </Reveal>
+              </View>
               <View style={styles.mainContent}>{content}</View>
             </View>
           )}
         </View>
       </ScrollView>
+      {session && !needsVehicleOnboarding ? <MorphingNavigation
+        activeKey={selectedTabForNavigation}
+        expanded={navigationExpanded}
+        items={navigationItems}
+        primaryItems={primaryNavigationItems}
+        onNavigate={(key) => { setNavigationExpanded(false); navigate(key as TabKey); }}
+        onToggle={() => setNavigationExpanded((value) => !value)}
+      /> : null}
+      <FeedbackModal
+        visible={Boolean(pageError)}
+        title={t("error_title")}
+        message={pageError || ""}
+        onDismiss={() => {
+          setPageError(null);
+          setPageErrorSource(null);
+          clearError();
+        }}
+      />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    overflow: "hidden",
-  },
-
-  pageScroll: {
-    flex: 1,
-  },
-  drawerScrim: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(8, 17, 30, 0.24)",
-    zIndex: 15,
-  },
-  drawer: {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: 312,
-    padding: spacing.md,
-    zIndex: 20,
-  },
-  drawerCard: {
-    flex: 1,
-  },
-  drawerScroll: {
-    flex: 1,
-  },
-  drawerScrollContent: {
-    flexGrow: 1,
-    gap: spacing.sm,
-  },
-  scrollContent: {
-    paddingHorizontal: spacing.md,
-    paddingTop: spacing.xl,
-    paddingBottom: spacing.xxxl,
-  },
-  pageContainer: {
-    width: "100%",
-    maxWidth: 1240,
-    alignSelf: "stretch",
-    marginHorizontal: "auto",
-    gap: spacing.lg,
-  },
-  shell: {
-    gap: spacing.lg,
-  },
-  mainContent: {
-    gap: spacing.lg,
-  },
-  centered: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    gap: spacing.md,
-  },
-  bootText: {
-    fontSize: type.body,
-    fontFamily: fontFamily.body,
-  },
-  profilePanel: {
-    borderRadius: radius.lg,
-    padding: spacing.lg,
-    gap: spacing.xs,
-  },
-  profileEyebrow: {
-    color: "#BFD5EB",
-    fontSize: type.micro,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  profileName: {
-    color: "#F8FBFF",
-    fontSize: type.title,
-    fontWeight: "800",
-    fontFamily: fontFamily.display,
-  },
-  profileRole: {
-    color: "#BFD5EB",
-    fontSize: type.caption,
-    fontFamily: fontFamily.body,
-  },
-  healthPill: {
-    alignSelf: "flex-start",
-    marginTop: spacing.sm,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.pill,
-    backgroundColor: "rgba(255,255,255,0.10)",
-  },
-  healthPillText: {
-    color: "#F8FBFF",
-    fontSize: type.caption,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-  },
-  navList: {
-    gap: spacing.xs,
-  },
-  brandPanel: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    padding: spacing.md,
-    gap: spacing.xs,
-  },
-  brandLabel: {
-    fontSize: type.micro,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  brandTitle: {
-    fontSize: type.section,
-    fontWeight: "800",
-    fontFamily: fontFamily.heading,
-  },
-  brandMeta: {
-    fontSize: type.caption,
-    fontFamily: fontFamily.body,
-    lineHeight: 20,
-  },
-  sideNavButton: {
-    minHeight: 48,
-    borderRadius: radius.sm,
-    justifyContent: "center",
-    paddingHorizontal: spacing.md,
-    borderWidth: 1,
-  },
-  sideNavLabel: {
-    fontSize: type.body,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-  },
-  drawerFooter: {
-    marginTop: "auto",
-    gap: spacing.sm,
-  },
-  drawerSectionLabel: {
-    fontSize: type.micro,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  themeRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-    flexWrap: "wrap",
-  },
-  topBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    borderWidth: 1,
-    borderRadius: radius.lg,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  burgerButton: {
-    width: 46,
-    height: 46,
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  burgerLine: {
-    width: 18,
-    height: 2,
-    borderRadius: 999,
-    marginVertical: 2,
-  },
-  topBarCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  topBarEyebrow: {
-    fontSize: type.micro,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-  },
-  topBarTitle: {
-    fontSize: type.section,
-    fontWeight: "800",
-    fontFamily: fontFamily.display,
-  },
-  topBarMeta: {
-    fontSize: type.caption,
-    fontFamily: fontFamily.body,
-  },
-  errorBanner: {
-    borderWidth: 1,
-    borderRadius: radius.md,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-  },
-  errorText: {
-    fontSize: type.caption,
-    fontWeight: "700",
-    fontFamily: fontFamily.heading,
-    lineHeight: 16,
-    flexShrink: 1,
-  },
-  // pageContainer already has alignSelf: "stretch" ensuring full width
+  root: { flex: 1 },
+  pageScroll: { flex: 1 },
+  scrollContent: { flexGrow: 1, paddingHorizontal: spacing.md, paddingTop: spacing.md, paddingBottom: spacing.md },
+  pageContainer: { width: "100%", maxWidth: 1120, alignSelf: "center", gap: spacing.md },
+  shell: { gap: spacing.md },
+  mainContent: { gap: spacing.md, paddingBottom: spacing.md },
+  centered: { flex: 1, justifyContent: "center", alignItems: "center", gap: spacing.md },
+  bootText: { fontSize: type.body, fontFamily: fontFamily.body },
+  topBar: { flexDirection: "row", alignItems: "center", gap: spacing.sm, borderWidth: 1, borderRadius: radius.lg, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  topBrandMark: { width: 38, height: 38, borderRadius: 7 },
+  topBarCopy: { flex: 1, gap: 2 },
+  topBarEyebrow: { fontSize: 9, fontWeight: "900", letterSpacing: 1.2 },
+  topBarTitle: { fontSize: 17, lineHeight: 21, fontWeight: "900", fontFamily: fontFamily.display },
 });

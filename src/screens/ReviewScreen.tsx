@@ -5,7 +5,7 @@ import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { StatusPill } from "../components/StatusPill";
 import { useI18n } from "../i18n";
-import { formatConfidence, formatDateTime, formatPercent, titleCase } from "../lib/format";
+import { formatConfidence, formatDateTime, formatPercent, normalizedRiskLevel, riskTone, titleCase } from "../lib/format";
 import { useApp } from "../state/AppContext";
 import { fontFamily, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
@@ -52,8 +52,8 @@ export function ReviewScreen({ onOpenTripDetail }: Props) {
                 </View>
                 <View style={styles.pillStack}>
                   <StatusPill
-                    label={translateDynamic(titleCase(item.risk_level || "unknown"))}
-                    tone={item.risk_level === "low" ? "good" : item.risk_level === "medium" ? "warn" : "bad"}
+                    label={translateDynamic(titleCase(normalizedRiskLevel(item.risk_level)))}
+                    tone={riskTone(item.risk_level)}
                   />
                 </View>
               </View>

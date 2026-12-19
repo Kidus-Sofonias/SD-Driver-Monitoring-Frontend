@@ -1,5 +1,5 @@
 import React, { createContext, PropsWithChildren, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AppState as RNAppState } from "react-native";
+import { AppState as RNAppState, Platform } from "react-native";
 
 import { DEFAULT_API_BASE_URL, normalizeApiBaseUrl, normalizeConfiguredApiBaseUrl } from "../config/constants";
 import type { LanguageMode } from "../i18n";
@@ -13,14 +13,17 @@ import {
   loadRefreshCredentials,
   loadSession,
   loadThemeMode,
+  loadTripDetectionEnabled,
   saveDismissedPendingTripIds,
   saveApiBaseUrl,
   saveLanguageMode,
   saveRefreshCredentials,
   saveSession,
-  saveThemeMode
+  saveThemeMode,
+  saveTripDetectionEnabled
 } from "../lib/storage";
 import { createPhoneSensorCollector, type SensorCaptureMode } from "../services/sensorCapture";
+import { TripDetectionService } from "../services/tripDetection";
 import {
   clearTripQueue,
   dequeueSamples,
@@ -82,6 +85,7 @@ type AppState = {
   /** Phase 3: the driver's vehicle profile (null = not set yet). */
   vehicleProfile: VehicleProfile | null;
   vehicleProfileLoading: boolean;
+  tripDetectionEnabled: boolean;
 };
 
 type AppContextValue = AppState & {
@@ -93,7 +97,7 @@ type AppContextValue = AppState & {
   startTrip: () => Promise<void>;
   uploadSensorBatch: () => Promise<void>;
   endTrip: () => Promise<void>;
-  finalizeTrip: () => Promise<void>;
+  finalizeTrip: () => Promise<string | null>;
   retryFinalizeTrip: (tripId: string) => Promise<void>;
   loadReview: (tripId: string) => Promise<void>;
   loadTripDetail: (tripId: string) => Promise<void>;
@@ -106,6 +110,7 @@ type AppContextValue = AppState & {
   clearSelectedAdminDriver: () => void;
   setThemeMode: (mode: "light" | "dark") => Promise<void>;
   setLanguageMode: (mode: LanguageMode) => Promise<void>;
+  setTripDetectionEnabled: (enabled: boolean) => Promise<void>;
   saveVehicleProfile: (input: VehicleProfileInput) => Promise<void>;
   dismissLiveAlert: (id: string) => void;
   clearError: () => void;
@@ -231,6 +236,7 @@ function resolveBootstrapApiBaseUrl(storedApiBaseUrl: string | null, defaultApiB
 
 export function AppProvider({ children }: PropsWithChildren) {
   const collectorRef = useRef(createPhoneSensorCollector());
+  const tripDetectionRef = useRef(new TripDetectionService());
   const autoUploadInFlightRef = useRef(false);
   const lastAutoUploadAttemptAtRef = useRef(0);
   const consecutiveUploadFailuresRef = useRef(0);
@@ -264,10 +270,11 @@ export function AppProvider({ children }: PropsWithChildren) {
     lastUploadAt: null,
     dismissedPendingTripIds: [],
     liveAlerts: [],
-    themeMode: "dark",
+    themeMode: "light",
     languageMode: "en",
     vehicleProfile: null,
-    vehicleProfileLoading: true
+    vehicleProfileLoading: true,
+    tripDetectionEnabled: false
   });
   const stateRef = useRef(state);
   const alertSocketRef = useRef<ReturnType<typeof api.openAlertSocket> | null>(null);
@@ -280,6 +287,39 @@ export function AppProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
+
+  useEffect(() => {
+    tripDetectionRef.current.setActiveTrip(Boolean(state.activeTrip));
+  }, [state.activeTrip]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function configureDetection() {
+      if (!state.tripDetectionEnabled || !state.session || state.session.user.is_admin) {
+        await tripDetectionRef.current.stop();
+        return;
+      }
+
+      const result = await tripDetectionRef.current.start({
+        onStartConfirmed: () => void startTrip(),
+        onEndConfirmed: () => void endTrip(),
+      });
+      if (!cancelled && !result.enabled) {
+        setState((current) => ({
+          ...current,
+          tripDetectionEnabled: false,
+          error: result.error ?? "Automatic trip detection could not be enabled.",
+        }));
+        await saveTripDetectionEnabled(false);
+      }
+    }
+
+    void configureDetection();
+    return () => {
+      cancelled = true;
+    };
+  }, [state.tripDetectionEnabled, state.session?.token.access_token]);
 
   // Clean up any pending alert dismiss timers and the alert socket on unmount.
   useEffect(() => {
@@ -633,15 +673,16 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   async function bootstrap() {
     try {
-      const [rawStoredSession, storedApiBaseUrl, storedThemeMode, storedLanguageMode, dismissedPendingTripIds] = await Promise.all([
+      const [rawStoredSession, storedApiBaseUrl, storedThemeMode, storedLanguageMode, dismissedPendingTripIds, tripDetectionEnabled] = await Promise.all([
         loadSession(),
         loadApiBaseUrl(),
         loadThemeMode(),
         loadLanguageMode(),
-        loadDismissedPendingTripIds()
+        loadDismissedPendingTripIds(),
+        loadTripDetectionEnabled()
       ]);
       const apiBaseUrl = resolveBootstrapApiBaseUrl(storedApiBaseUrl, DEFAULT_API_BASE_URL);
-      const themeMode = storedThemeMode || "dark";
+      const themeMode = storedThemeMode || "light";
       const languageMode = storedLanguageMode || "en";
       const session = rawStoredSession;
 
@@ -659,7 +700,8 @@ export function AppProvider({ children }: PropsWithChildren) {
         bufferedSampleCount: collectorRef.current.snapshot().bufferedCount,
         dismissedPendingTripIds,
         themeMode,
-        languageMode
+        languageMode,
+        tripDetectionEnabled
       }));
 
       void hydrateRemoteState(apiBaseUrl, session);
@@ -809,6 +851,7 @@ export function AppProvider({ children }: PropsWithChildren) {
 
   async function signOut() {
     await collectorRef.current.stop();
+    await tripDetectionRef.current.stop();
     // Never let queued samples cross accounts.
     await clearAllQueued();
     await saveSession(null);
@@ -858,6 +901,11 @@ export function AppProvider({ children }: PropsWithChildren) {
     setState((current) => ({ ...current, languageMode: mode }));
   }
 
+  async function setTripDetectionEnabled(enabled: boolean) {
+    await saveTripDetectionEnabled(enabled);
+    setState((current) => ({ ...current, tripDetectionEnabled: enabled }));
+  }
+
   async function saveVehicleProfile(input: VehicleProfileInput) {
     if (!state.session || state.session.user.is_admin) {
       return;
@@ -900,6 +948,10 @@ export function AppProvider({ children }: PropsWithChildren) {
         // Clear any stale sensor buffer from a previous interrupted session
         await clearSensorBuffer();
         collectorSnapshot = await collectorRef.current.start();
+        if (Platform.OS !== "web" && collectorSnapshot.mode !== "live") {
+          await collectorRef.current.stop();
+          throw new Error("GPS is unavailable. Turn on device Location services and try again.");
+        }
         const trip = await api.startTrip(
           state.apiBaseUrl,
           state.session!.token.access_token,
@@ -984,8 +1036,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       // outbox BEFORE touching the network, so a killed app or dropped signal
       // never loses drained samples (rural/remote areas).
       if (isActiveTrip) {
-        const allowDemoFallback = preDrainSnapshot.mode === "demo" || preDrainSnapshot.mode === "idle";
-        const drained = collectorRef.current.drainSamples({ fallbackToDemo: allowDemoFallback });
+        const drained = collectorRef.current.drainSamples();
         if (drained.length > 0) {
           const { dropped } = await enqueueSamples(tripId, drained);
           if (dropped > 0) {
@@ -1005,11 +1056,7 @@ export function AppProvider({ children }: PropsWithChildren) {
           persistedQueuedCount: 0,
         }));
         if (!options?.suppressEmptyError) {
-          throw new Error(
-            preDrainSnapshot.mode === "demo" || preDrainSnapshot.mode === "idle"
-              ? "No demo samples available yet. Try syncing again."
-              : "Waiting for the first live sensor samples."
-          );
+          throw new Error("Waiting for the first live sensor samples.");
         }
         return 0;
       }
@@ -1092,33 +1139,6 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
     await runBusy(async () => {
       const snapshot = collectorRef.current.snapshot();
-      // If no live sensor data has arrived yet (live with no data, or idle from browser),
-      // inject a demo batch so the user gets immediate feedback instead of the
-      // "Waiting for the first live sensor samples" error.
-      // Check mode in addition to lastSampleAt because drainSamples can set lastSampleAt
-      // before a stop() call transitions mode to "idle", causing the guard to fail.
-      if (snapshot.bufferedCount < 1 && (snapshot.lastSampleAt === null || snapshot.mode !== "live")) {
-        // Drain through the collector so demo samples keep the SAME scenario
-        // and monotonic clock as the auto-upload path — a standalone burst
-        // with its own random scenario/timestamps could interleave with the
-        // collector's timeline and produce phantom speed jumps.
-        const demoSamples = collectorRef.current.drainSamples({ fallbackToDemo: true });
-        if (demoSamples.length < 1) {
-          throw new Error("No demo samples available yet. Try syncing again.");
-        }
-        const uploadResult = await api.uploadSamples(
-          state.apiBaseUrl,
-          state.session!.token.access_token,
-          state.activeTrip!.id,
-          demoSamples
-        );
-        setState((prev) => ({
-          ...prev,
-          uploadedBurstCount: prev.uploadedBurstCount + uploadResult.inserted,
-          lastUploadAt: new Date().toISOString(),
-        }));
-        return;
-      }
       await uploadPendingSamples();
     });
   }
@@ -1156,11 +1176,11 @@ export function AppProvider({ children }: PropsWithChildren) {
     });
   }
 
-  async function finalizeTrip() {
+  async function finalizeTrip(): Promise<string | null> {
     if (!state.session || (!state.activeTrip && !state.pendingFinalizeTrip)) {
-      return;
+      return null;
     }
-    await runBusy(async () => {
+    return runBusy(async () => {
       const tripToFinalize = state.pendingFinalizeTrip || state.activeTrip;
       await uploadPendingSamples({ suppressEmptyError: true });
       // Remote-area resilience: deliver anything still in this trip's durable
@@ -1195,6 +1215,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       }));
       void saveDismissedPendingTripIds(state.dismissedPendingTripIds.filter((id) => id !== tripToFinalize!.id));
       await refreshAllInternal(state.apiBaseUrl, state.session as Session);
+      return tripToFinalize!.id;
     });
   }
 
@@ -1407,6 +1428,7 @@ export function AppProvider({ children }: PropsWithChildren) {
       clearSelectedAdminDriver,
       setThemeMode,
       setLanguageMode,
+      setTripDetectionEnabled,
       saveVehicleProfile,
       dismissLiveAlert,
       clearError

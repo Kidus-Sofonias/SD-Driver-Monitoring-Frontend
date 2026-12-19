@@ -12,9 +12,11 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Allow Drive Pulse to collect trip location while you are driving.",
-          "isAndroidBackgroundLocationEnabled": false
+          "isAndroidBackgroundLocationEnabled": true,
+          "isIosBackgroundLocationEnabled": true
         }
-      ]
+      ],
+      "expo-notifications"
     ],
     "android": {
       "package": "com.drivepulse",
@@ -24,13 +26,19 @@
       },
       "permissions": [
         "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION"
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_LOCATION"
       ]
     },
     "ios": {
       "bundleIdentifier": "com.drivepulse",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "Drive Pulse uses background location to detect when a trip starts and stops.",
+        "NSLocationWhenInUseUsageDescription": "Drive Pulse collects location during your confirmed trips.",
+        "UIBackgroundModes": ["location"]
       }
     },
     "extra": {

@@ -4,6 +4,7 @@ import { Modal, Pressable, StyleSheet, Text, useWindowDimensions, View } from "r
 import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { TextField } from "../components/TextField";
+import { useToast } from "../components/Toast";
 import { useI18n } from "../i18n";
 import { formatDateTime, formatWholeNumber } from "../lib/format";
 import { useApp } from "../state/AppContext";
@@ -18,6 +19,7 @@ type Props = {
 export function AdminDriversScreen({ onOpenDriver }: Props) {
   const colors = useThemeColors();
   const { t } = useI18n();
+  const { showToast } = useToast();
   const { width } = useWindowDimensions();
   const { adminDrivers, reviewItems, busy, deleteAdminDriver, saveAdminDriverCredentials } = useApp();
   const safeAdminDrivers = Array.isArray(adminDrivers) ? adminDrivers : [];
@@ -80,10 +82,15 @@ export function AdminDriversScreen({ onOpenDriver }: Props) {
     if (!normalizedEmail && !normalizedPassword) {
       return;
     }
-    await saveAdminDriverCredentials(editingDriver.id, {
-      email: normalizedEmail && normalizedEmail !== editingDriver.email ? normalizedEmail : undefined,
-      password: normalizedPassword || undefined,
-    });
+    try {
+      await saveAdminDriverCredentials(editingDriver.id, {
+        email: normalizedEmail && normalizedEmail !== editingDriver.email ? normalizedEmail : undefined,
+        password: normalizedPassword || undefined,
+      });
+    } catch {
+      setEditingDriver(null);
+      return;
+    }
     setEditingDriver(null);
   }
 
@@ -91,8 +98,14 @@ export function AdminDriversScreen({ onOpenDriver }: Props) {
     if (!deletingDriver) {
       return;
     }
-    await deleteAdminDriver(deletingDriver.id);
+    try {
+      await deleteAdminDriver(deletingDriver.id);
+    } catch {
+      setDeletingDriver(null);
+      return;
+    }
     setDeletingDriver(null);
+    showToast(t("driver_deleted_message"));
   }
 
   return (

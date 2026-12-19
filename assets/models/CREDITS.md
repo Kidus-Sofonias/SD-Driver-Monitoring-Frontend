@@ -1,5 +1,9 @@
 # 3D Vehicle Models — Credits & Licenses
 
+Archived attribution record: these model assets have been removed from the
+mobile app along with the vehicle simulator. This file is retained to preserve
+the models' original credit and license information.
+
 The per-class vehicle models rendered by `Vehicle3DView` come from three sources:
 
 ## Realistic Sketchfab models (primary — used for all common classes)

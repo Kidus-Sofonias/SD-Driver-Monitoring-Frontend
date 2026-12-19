@@ -9,6 +9,7 @@ const LANGUAGE_KEY = "safe-driving/language-mode";
 const DISMISSED_PENDING_TRIPS_KEY = "safe-driving/dismissed-pending-trips";
 const SENSOR_BUFFER_KEY = "safe-driving/sensor-buffer";
 const REFRESH_CREDENTIALS_KEY = "safe-driving/refresh-credentials";
+const TRIP_DETECTION_ENABLED_KEY = "safe-driving/trip-detection-enabled";
 
 export async function saveSession(session: Session | null) {
   if (!session) {
@@ -90,6 +91,14 @@ export async function loadSensorBuffer(): Promise<SensorSample[]> {
 
 export async function clearSensorBuffer() {
   await AsyncStorage.removeItem(SENSOR_BUFFER_KEY);
+}
+
+export async function saveTripDetectionEnabled(enabled: boolean) {
+  await AsyncStorage.setItem(TRIP_DETECTION_ENABLED_KEY, enabled ? "true" : "false");
+}
+
+export async function loadTripDetectionEnabled(): Promise<boolean> {
+  return (await AsyncStorage.getItem(TRIP_DETECTION_ENABLED_KEY)) === "true";
 }
 
 // ── Token refresh credentials ─────────────────────────────────────

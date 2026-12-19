@@ -42,19 +42,35 @@ export function SkeletonLine({ height = 16, borderRadius: customRadius, style }:
     outputRange: [0.15, 0.35],
   });
 
+  const sweep = shimmerAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-100, 240],
+  });
+
   return (
-    <Animated.View
+    <View
       style={[
         styles.line,
         {
           height,
           borderRadius: customRadius ?? radius.sm,
           backgroundColor: colors.line,
-          opacity,
         },
         style,
       ]}
-    />
+    >
+      <Animated.View style={[StyleSheet.absoluteFillObject, styles.lineBase, { opacity }]} />
+      <Animated.View
+        style={[
+          styles.organicHighlight,
+          {
+            backgroundColor: colors.accentStrong,
+            opacity: shimmerAnim.interpolate({ inputRange: [0, 1], outputRange: [0, 0.22] }),
+            transform: [{ translateX: sweep }, { scaleY: 1.7 }],
+          },
+        ]}
+      />
+    </View>
   );
 }
 
@@ -86,5 +102,18 @@ const styles = StyleSheet.create({
   },
   line: {
     borderRadius: radius.sm,
+    overflow: "hidden",
+    position: "relative",
+  },
+  lineBase: {
+    backgroundColor: "rgba(255,255,255,0.3)",
+  },
+  organicHighlight: {
+    position: "absolute",
+    top: 0,
+    bottom: 0,
+    left: "35%",
+    width: "38%",
+    borderRadius: radius.pill,
   },
 });

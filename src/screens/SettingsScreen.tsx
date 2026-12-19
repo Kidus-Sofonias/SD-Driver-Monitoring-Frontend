@@ -1,8 +1,9 @@
 import React, { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
+import { useToast } from "../components/Toast";
 import { useI18n } from "../i18n";
 import { useApp } from "../state/AppContext";
 import { fontFamily, spacing, type } from "../theme/tokens";
@@ -15,21 +16,30 @@ type Props = {
 export function SettingsScreen({ onOpenVehicle }: Props) {
   const colors = useThemeColors();
   const { languageMode, t } = useI18n();
-  const { apiBaseUrl, healthLabel, refreshAll, setApiUrl, setLanguageMode, setThemeMode, signOut, themeMode, vehicleProfile } = useApp();
+  const { showToast } = useToast();
+  const { apiBaseUrl, healthLabel, refreshAll, session, setApiUrl, setLanguageMode, setThemeMode, setTripDetectionEnabled, signOut, themeMode, tripDetectionEnabled, vehicleProfile } = useApp();
+  const isAdmin = Boolean(session?.user.is_admin);
   const [urlInput, setUrlInput] = useState(apiBaseUrl);
   const [saved, setSaved] = useState(false);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
 
   async function handleSaveUrl() {
     await setApiUrl(urlInput);
     setSaved(true);
+    showToast(t("connection_saved"));
     setTimeout(() => setSaved(false), 2000);
   }
 
   const categoryLabel = vehicleProfile?.category ?? "";
   const vehicleSummary = vehicleProfile
-    ? [categoryLabel.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()), vehicleProfile.size_class, vehicleProfile.drive_type]
+    ? [
+        categoryLabel.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()),
+        vehicleProfile.licensed_years != null ? `${vehicleProfile.licensed_years} ${t("licensed_years").toLowerCase()}` : null,
+        vehicleProfile.driving_days_per_week != null ? `${vehicleProfile.driving_days_per_week} ${t("driving_days_per_week").toLowerCase()}` : null,
+        t(vehicleProfile.model_improvement_opt_in ? "model_opted_in" : "model_opted_out"),
+      ]
         .filter(Boolean)
-        .join(" · ")
+        .join("\n")
     : null;
 
   return (
@@ -37,39 +47,67 @@ export function SettingsScreen({ onOpenVehicle }: Props) {
       <Card>
         <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("connection")}</Text>
         <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("backend_settings")}</Text>
-        <Text style={[styles.meta, { color: colors.muted }]}>Backend URL</Text>
-        <TextInput
-          style={[styles.urlInput, { color: colors.heading, borderColor: colors.muted }]}
-          value={urlInput}
-          onChangeText={setUrlInput}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          placeholder="https://your-backend.com/api/v1"
-          placeholderTextColor={colors.muted}
-        />
-        <PrimaryButton
-          label={saved ? "✓ Saved" : "Save URL"}
-          onPress={handleSaveUrl}
-          variant="secondary"
-        />
-        <Text style={[styles.meta, { color: colors.muted }]}>Restart the app after saving to apply.</Text>
+        <Pressable onPress={() => setAdvancedOpen((value) => !value)} accessibilityRole="button" accessibilityState={{ expanded: advancedOpen }}>
+          <Text style={[styles.meta, styles.advancedToggle, { color: colors.muted }]}>{advancedOpen ? "−" : "+"} Advanced connection settings</Text>
+        </Pressable>
+        {advancedOpen ? <>
+          <Text style={[styles.meta, { color: colors.muted }]}>Backend URL</Text>
+          <TextInput
+            accessibilityLabel="Backend URL"
+            style={[styles.urlInput, { color: colors.heading, borderColor: colors.muted }]}
+            value={urlInput}
+            onChangeText={setUrlInput}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            placeholder="https://your-backend.com/api/v1"
+            placeholderTextColor={colors.muted}
+          />
+          <PrimaryButton
+            label={saved ? "✓ Saved" : "Save URL"}
+            onPress={handleSaveUrl}
+            variant="secondary"
+          />
+          <Text style={[styles.meta, { color: colors.muted }]}>Restart the app after saving to apply.</Text>
+        </> : null}
         <PrimaryButton label={t("refresh_data")} onPress={refreshAll} variant="secondary" />
         <Text style={[styles.meta, { color: colors.muted }]}>{`${t("connected_health")}: ${healthLabel}`}</Text>
       </Card>
 
-      <Card>
-        <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("your_vehicle")}</Text>
-        <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("vehicle_setup")}</Text>
+      {!isAdmin ? <Card>
+        <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("driver_account")}</Text>
+        <Text style={[styles.sectionTitle, { color: colors.heading }]}>{t("driver_profile")}</Text>
         <Text style={[styles.meta, { color: colors.muted }]}>
           {vehicleSummary ?? t("vehicle_setup_help")}
         </Text>
         <PrimaryButton
-          label={vehicleProfile ? t("edit_vehicle") : t("save_vehicle")}
+          label={vehicleProfile ? t("edit_driver_profile") : t("save_vehicle")}
           onPress={onOpenVehicle}
           variant="secondary"
         />
-      </Card>
+      </Card> : null}
+
+      {!isAdmin ? <Card>
+        <Text style={[styles.eyebrow, { color: colors.muted }]}>Trip detection</Text>
+        <Text style={[styles.sectionTitle, { color: colors.heading }]}>Automatic start and stop prompts</Text>
+        <Text style={[styles.meta, { color: colors.muted }]}>
+          Detect sustained motion for 60 seconds, then confirm trip start. Confirm trip end after the vehicle has remained below 3 km/h for 3 minutes.
+        </Text>
+        <View style={styles.themeRow}>
+          <PrimaryButton
+            label="Enable"
+            onPress={() => void setTripDetectionEnabled(true)}
+            variant={tripDetectionEnabled ? "primary" : "secondary"}
+            disabled={tripDetectionEnabled}
+          />
+          <PrimaryButton
+            label="Disable"
+            onPress={() => void setTripDetectionEnabled(false)}
+            variant={!tripDetectionEnabled ? "primary" : "secondary"}
+            disabled={!tripDetectionEnabled}
+          />
+        </View>
+      </Card> : null}
 
       <Card>
         <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("account")}</Text>
@@ -123,5 +161,9 @@ const styles = StyleSheet.create({
     fontSize: type.body,
     fontFamily: fontFamily.body,
     marginBottom: spacing.sm,
+  },
+  advancedToggle: {
+    paddingVertical: spacing.sm,
+    fontWeight: "700",
   },
 });

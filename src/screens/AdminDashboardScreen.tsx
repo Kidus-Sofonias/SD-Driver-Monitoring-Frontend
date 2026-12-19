@@ -6,10 +6,10 @@ import { Reveal } from "../components/Motion";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { SkeletonCard } from "../components/SkeletonShimmer";
 import { StatusPill } from "../components/StatusPill";
-import { Vehicle3DView } from "../components/Vehicle3DView";
 import { useI18n } from "../i18n";
 import * as api from "../lib/api";
-import { formatPercent, titleCase } from "../lib/format";
+import { formatPercent, normalizedRiskLevel, riskTone, titleCase } from "../lib/format";
+import { downloadAdminArchive, reportDownloadError } from "../lib/download";
 import { useApp } from "../state/AppContext";
 import { radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
@@ -43,7 +43,25 @@ export function AdminDashboardScreen({ onOpenReview, onOpenTrip }: Props) {
   const loading = safeReviewItems.length === 0 && (healthLabel === "Checking backend..." || healthLabel === "Backend unavailable" || busy);
 
   const [liveTrips, setLiveTrips] = useState<AdminLiveTrip[]>([]);
+  const [backupDownloading, setBackupDownloading] = useState(false);
   const token = session?.token.access_token ?? null;
+
+  async function handleDownloadBackup() {
+    if (!token) return;
+    setBackupDownloading(true);
+    try {
+      await downloadAdminArchive(
+        api.getAuthenticatedDownloadUrl(apiBaseUrl, "/admin/backup"),
+        token,
+        "drive_pulse_app_backup.zip",
+        t("download_failed"),
+      );
+    } catch (error) {
+      reportDownloadError(t("download_failed"), error);
+    } finally {
+      setBackupDownloading(false);
+    }
+  }
 
   // Phase 7: fleet-wide live monitoring. Poll active trips every few seconds.
   useEffect(() => {
@@ -179,6 +197,11 @@ export function AdminDashboardScreen({ onOpenReview, onOpenTrip }: Props) {
   return (
     <View style={styles.root}>
       <View style={[styles.hero, { backgroundColor: colors.darkSurfaceDeep }]}>
+        <View style={styles.heroSignalRail}>
+          <View style={styles.heroSignalDot} />
+          <Text style={styles.heroSignalText}>FLEET SIGNAL / LIVE</Text>
+          <Text style={styles.heroSignalMeta}>DRIVE PULSE · COMMAND</Text>
+        </View>
         <View style={styles.heroCopy}>
           <Reveal delay={30}>
             <Text style={styles.heroEyebrow}>{t("admin_ops")}</Text>
@@ -204,6 +227,23 @@ export function AdminDashboardScreen({ onOpenReview, onOpenTrip }: Props) {
           ))}
         </View>
       </View>
+
+      <Card delay={60}>
+        <View style={styles.cardHeader}>
+          <View>
+            <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("data_exports")}</Text>
+            <Text style={[styles.title, { color: colors.heading }]}>{t("app_backup_title")}</Text>
+          </View>
+          <PrimaryButton
+            label={t("download_app_backup")}
+            onPress={() => void handleDownloadBackup()}
+            loading={backupDownloading}
+            disabled={backupDownloading}
+            variant="secondary"
+          />
+        </View>
+        <Text style={[styles.body, { color: colors.muted }]}>{t("app_backup_help")}</Text>
+      </Card>
 
       {/* Phase 7: live fleet monitoring */}
       <Card delay={90}>
@@ -234,17 +274,6 @@ export function AdminDashboardScreen({ onOpenReview, onOpenTrip }: Props) {
               return (
                 <Pressable key={trip.trip_id} onPress={() => void onOpenTrip(trip.trip_id)} style={({ pressed }) => [pressed ? styles.pressed : null]}>
                   <View style={[styles.recentRow, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
-                    <View style={styles.liveVehicle}>
-                      <Vehicle3DView
-                        category={trip.vehicle_category}
-                        speedMps={trip.latest.speed_mps}
-                        longitudinalAccel={trip.latest.longitudinal_accel_mps2}
-                        lateralAccel={trip.latest.lateral_accel_mps2}
-                        verticalAccel={trip.latest.vertical_accel_mps2}
-                        width={84}
-                        showHud={false}
-                      />
-                    </View>
                     <View style={styles.driverMeta}>
                       <Text style={[styles.driverLabel, { color: colors.heading }]} numberOfLines={1}>
                         {trip.driver_email || trip.trip_id.slice(0, 8)}
@@ -254,7 +283,7 @@ export function AdminDashboardScreen({ onOpenReview, onOpenTrip }: Props) {
                       </Text>
                     </View>
                     <View style={styles.statRow}>
-                      <StatusPill label={`${trip.live_score.score}`} tone={trip.live_score.score >= 85 ? "good" : trip.live_score.score >= 65 ? "warn" : "bad"} />
+                      <StatusPill label={`${trip.live_score?.score ?? 0}`} tone={(trip.live_score?.score ?? 0) >= 85 ? "good" : (trip.live_score?.score ?? 0) >= 65 ? "warn" : "bad"} />
                       <StatusPill label={connectionLabel} tone={tone} />
                     </View>
                   </View>
@@ -409,7 +438,7 @@ export function AdminDashboardScreen({ onOpenReview, onOpenTrip }: Props) {
                   </View>
                   <View style={styles.statRow}>
                     <StatusPill label={`${trip.score ?? "--"}`} tone="neutral" />
-                    <StatusPill label={titleCase(trip.risk_level || "unknown")} tone={trip.risk_level === "low" ? "good" : trip.risk_level === "medium" ? "warn" : "bad"} />
+                    <StatusPill label={translateDynamic(titleCase(normalizedRiskLevel(trip.risk_level)))} tone={riskTone(trip.risk_level)} />
                     <StatusPill label={`${t("model_influence")} ${formatPercent(trip.ml_blend_weight)}`} tone="neutral" />
                   </View>
                 </View>
@@ -429,15 +458,19 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
   },
   hero: {
-    borderRadius: radius.xl,
-    padding: spacing.xxxl,
-    gap: spacing.xl,
+    borderRadius: radius.lg,
+    padding: spacing.xl,
+    gap: spacing.lg,
     overflow: "hidden",
     position: "relative",
   },
   heroCopy: {
     gap: spacing.md,
   },
+  heroSignalRail: { minHeight: 28, flexDirection: "row", alignItems: "center", gap: spacing.xs, borderBottomWidth: 1, borderBottomColor: "rgba(125,211,252,0.20)", marginBottom: spacing.sm },
+  heroSignalDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "#C7F36B" },
+  heroSignalText: { color: "#C7F36B", fontSize: 9, fontWeight: "900", letterSpacing: 1.1 },
+  heroSignalMeta: { marginLeft: "auto", color: "#8FA8BF", fontSize: 8, fontWeight: "800", letterSpacing: 1 },
   heroEyebrow: {
     color: "#7DD3FC",
     fontSize: type.micro,
@@ -612,11 +645,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
     flexWrap: "wrap",
-  },
-  liveVehicle: {
-    width: 84,
-    height: 48,
-    overflow: "hidden",
   },
   alertStack: {
     marginTop: spacing.md,

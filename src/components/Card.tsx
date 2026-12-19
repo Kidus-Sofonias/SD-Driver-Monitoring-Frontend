@@ -1,5 +1,5 @@
 import React, { PropsWithChildren, useEffect, useRef } from "react";
-import { Animated, Platform, StyleProp, StyleSheet, ViewStyle } from "react-native";
+import { Animated, Platform, Pressable, StyleProp, StyleSheet, ViewStyle } from "react-native";
 
 import { radius, spacing } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
@@ -7,13 +7,15 @@ import { useThemeColors } from "../theme/useTheme";
 type Props = PropsWithChildren<{
   style?: StyleProp<ViewStyle>;
   delay?: number;
+  interactive?: boolean;
 }>;
 
-export function Card({ children, style, delay = 0 }: Props) {
+export function Card({ children, style, delay = 0, interactive = false }: Props) {
   const colors = useThemeColors();
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(18)).current;
   const scale = useRef(new Animated.Value(0.975)).current;
+  const interaction = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     Animated.parallel([
@@ -40,10 +42,70 @@ export function Card({ children, style, delay = 0 }: Props) {
     ]).start();
   }, [delay, opacity, scale, translateY]);
 
-  return (
-    <Animated.View style={[styles.card, dynamicStyles(colors).card, style, { opacity, transform: [{ translateY }, { scale }] }]}>
+  const rotateX = interaction.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "-1deg"] });
+  const rotateY = interaction.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "1.5deg"] });
+  const stackOpacity = interaction.interpolate({ inputRange: [0, 1], outputRange: [0, 0.8] });
+  const stackOffset = interaction.interpolate({ inputRange: [0, 1], outputRange: [2, 8] });
+  const card = (
+    <Animated.View
+      style={[
+        styles.card,
+        dynamicStyles(colors).card,
+        style,
+        {
+          opacity,
+          transform: [
+            { perspective: 900 },
+            { translateY },
+            { rotateX },
+            { rotateY },
+            { scale },
+          ],
+        },
+      ]}
+    >
       {children}
     </Animated.View>
+  );
+
+  if (!interactive) {
+    return card;
+  }
+
+  function animateInteraction(active: boolean) {
+    Animated.spring(interaction, {
+      toValue: active ? 1 : 0,
+      damping: 16,
+      stiffness: 190,
+      useNativeDriver: false,
+    }).start();
+  }
+
+  return (
+    <Pressable
+      accessible={false}
+      onHoverIn={() => animateInteraction(true)}
+      onHoverOut={() => animateInteraction(false)}
+      onPressIn={() => animateInteraction(true)}
+      onPressOut={() => animateInteraction(false)}
+      style={styles.interactiveStack}
+    >
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.stackLayer,
+          { backgroundColor: colors.panelRaised, borderColor: colors.line, opacity: stackOpacity, transform: [{ translateY: stackOffset }, { rotateZ: "2deg" }] },
+        ]}
+      />
+      <Animated.View
+        pointerEvents="none"
+        style={[
+          styles.stackLayer,
+          { backgroundColor: colors.panel, borderColor: colors.line, opacity: stackOpacity, transform: [{ translateY: stackOffset }, { rotateZ: "-1deg" }] },
+        ]}
+      />
+      {card}
+    </Pressable>
   );
 }
 
@@ -52,7 +114,19 @@ const styles = StyleSheet.create({
     borderRadius: radius.lg,
     padding: spacing.lg,
     gap: spacing.sm,
-  }
+  },
+  interactiveStack: {
+    position: "relative",
+  },
+  stackLayer: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderWidth: 1,
+    borderRadius: radius.lg,
+  },
 });
 
 function dynamicStyles(colors: ReturnType<typeof useThemeColors>) {

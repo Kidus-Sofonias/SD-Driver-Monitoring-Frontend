@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Card } from "../components/Card";
+import { SuccessCheck } from "../components/Motion";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { TextField } from "../components/TextField";
+import { useToast } from "../components/Toast";
 import { useI18n, type TranslationKey } from "../i18n";
 import * as api from "../lib/api";
 import { useApp } from "../state/AppContext";
@@ -17,8 +19,11 @@ const TRANSMISSIONS = ["auto", "manual"] as const;
 const PHONE_PLACEMENTS = ["mount_dashboard", "cupholder", "pocket", "lap"] as const;
 const LOAD_LEVELS = ["light", "normal", "heavy"] as const;
 const ROAD_CONTEXTS = ["city", "highway", "mixed"] as const;
+const PRIMARY_USES = ["personal", "commute", "delivery", "passenger_service", "freight", "public_service", "other"] as const;
+const DAY_PARTS = ["day", "night", "mixed"] as const;
+const ROAD_SURFACES = ["paved", "mixed", "unpaved"] as const;
 
-const STEP_COUNT = 5;
+const STEP_COUNT = 7;
 
 type Props = {
   onDone: () => void;
@@ -26,6 +31,7 @@ type Props = {
 
 export function VehicleSetupScreen({ onDone }: Props) {
   const colors = useThemeColors();
+  const { showToast } = useToast();
   const { t } = useI18n();
   const { apiBaseUrl, busy, error, saveVehicleProfile, session, vehicleProfile } = useApp();
 
@@ -43,6 +49,16 @@ export function VehicleSetupScreen({ onDone }: Props) {
   );
   const [loadLevel, setLoadLevel] = useState<string | null>(vehicleProfile?.load_level ?? null);
   const [roadContext, setRoadContext] = useState<string | null>(vehicleProfile?.road_context ?? null);
+  const [licensedYears, setLicensedYears] = useState(vehicleProfile?.licensed_years?.toString() ?? "");
+  const [drivingDays, setDrivingDays] = useState(vehicleProfile?.driving_days_per_week?.toString() ?? "");
+  const [weeklyHours, setWeeklyHours] = useState(vehicleProfile?.weekly_driving_hours?.toString() ?? "");
+  const [primaryUse, setPrimaryUse] = useState<string | null>(vehicleProfile?.primary_use ?? null);
+  const [timeOfDay, setTimeOfDay] = useState<string | null>(vehicleProfile?.typical_time_of_day ?? null);
+  const [roadSurface, setRoadSurface] = useState<string | null>(vehicleProfile?.road_surface ?? null);
+  const [safetyTrainingChoice, setSafetyTrainingChoice] = useState<"yes" | "no" | null>(
+    vehicleProfile?.safety_training == null ? null : vehicleProfile.safety_training ? "yes" : "no"
+  );
+  const [modelImprovementOptIn, setModelImprovementOptIn] = useState(vehicleProfile?.model_improvement_opt_in ?? false);
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState(false);
 
@@ -63,14 +79,14 @@ export function VehicleSetupScreen({ onDone }: Props) {
         // Fall back to a static list so onboarding still works offline.
         if (!disposed) {
           setCategories([
-            { key: "sedan", label: "Sedan", mass_kg: "1400" },
-            { key: "suv", label: "SUV", mass_kg: "2100" },
-            { key: "pickup", label: "Pickup", mass_kg: "2300" },
-            { key: "van", label: "Van", mass_kg: "2600" },
-            { key: "bus", label: "Bus", mass_kg: "11000" },
-            { key: "heavy_truck", label: "Heavy truck", mass_kg: "18000" },
-            { key: "tractor_trailer", label: "Tractor-trailer", mass_kg: "36000" },
-            { key: "other", label: "Other", mass_kg: "1600" },
+            { key: "sedan", label: "Sedan", mass_kg: 1400 },
+            { key: "suv", label: "SUV", mass_kg: 2100 },
+            { key: "pickup", label: "Pickup", mass_kg: 2300 },
+            { key: "van", label: "Van", mass_kg: 2600 },
+            { key: "bus", label: "Bus", mass_kg: 11000 },
+            { key: "heavy_truck", label: "Heavy truck", mass_kg: 18000 },
+            { key: "tractor_trailer", label: "Tractor-trailer", mass_kg: 36000 },
+            { key: "other", label: "Other", mass_kg: 1600 },
           ]);
         }
       })
@@ -93,10 +109,14 @@ export function VehicleSetupScreen({ onDone }: Props) {
     switch (step) {
       case 0:
         return !!category;
+      case 3:
+        return isOptionalNumberInRange(licensedYears, 0, 70, true);
+      case 4:
+        return isOptionalNumberInRange(drivingDays, 0, 7, true) && isOptionalNumberInRange(weeklyHours, 0, 120, false);
       default:
         return true;
     }
-  }, [step, category]);
+  }, [step, category, licensedYears, drivingDays, weeklyHours]);
 
   async function handleSave() {
     if (saving) {
@@ -113,9 +133,19 @@ export function VehicleSetupScreen({ onDone }: Props) {
         phone_placement: phonePlacement,
         load_level: loadLevel,
         road_context: roadContext,
+        licensed_years: optionalNumber(licensedYears),
+        driving_days_per_week: optionalNumber(drivingDays),
+        weekly_driving_hours: optionalNumber(weeklyHours),
+        primary_use: primaryUse,
+        typical_time_of_day: timeOfDay,
+        road_surface: roadSurface,
+        safety_training: safetyTrainingChoice === "yes" ? true : safetyTrainingChoice === "no" ? false : null,
+        model_improvement_opt_in: modelImprovementOptIn,
+        onboarding_version: 2,
       };
       await saveVehicleProfile(input);
       setSavedFlash(true);
+      showToast(t("vehicle_updated"));
       setTimeout(() => {
         setSavedFlash(false);
         onDone();
@@ -138,6 +168,8 @@ export function VehicleSetupScreen({ onDone }: Props) {
           return (
             <Pressable
               key={option.value}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active }}
               onPress={() => onSelect(option.value)}
               style={[
                 styles.chip,
@@ -169,15 +201,19 @@ export function VehicleSetupScreen({ onDone }: Props) {
     t("vehicle_setup"),
     t("step_vehicle_title"),
     t("step_drivetrain_title"),
-    t("step_context_title"),
-    t("step_review_title"),
+    t("step_experience_title"),
+    t("step_routine_title"),
+    t("step_sensing_title"),
+    t("model_data_choice"),
   ];
   const stepHelps = [
     t("vehicle_setup_help"),
     t("step_vehicle_help"),
     t("step_drivetrain_help"),
-    t("step_context_help"),
-    t("step_review_help"),
+    t("step_experience_help"),
+    t("step_routine_help"),
+    t("step_sensing_help"),
+    t("model_data_choice_help"),
   ];
 
   return (
@@ -265,6 +301,42 @@ export function VehicleSetupScreen({ onDone }: Props) {
 
         {step === 3 ? (
           <>
+            <Text style={[styles.fieldLabel, { color: colors.muted }]}>{t("licensed_years")}</Text>
+            <TextField label="" value={licensedYears} onChangeText={(value) => setLicensedYears(value.replace(/[^0-9]/g, ""))} placeholder="0–70" keyboardType="number-pad" />
+            {!isOptionalNumberInRange(licensedYears, 0, 70, true) ? <Text style={[styles.meta, { color: colors.highRisk }]}>{t("number_range_help")}</Text> : null}
+            <Text style={[styles.fieldLabel, { color: colors.muted }]}>{t("safety_training")}</Text>
+            {renderChips(
+              (["yes", "no"] as const).map((value) => ({ value, label: t(value === "yes" ? "training_yes" : "training_no") })),
+              safetyTrainingChoice,
+              setSafetyTrainingChoice
+            )}
+          </>
+        ) : null}
+
+        {step === 4 ? (
+          <>
+            <Text style={[styles.fieldLabel, { color: colors.muted }]}>{t("driving_days_per_week")}</Text>
+            <TextField label="" value={drivingDays} onChangeText={(value) => setDrivingDays(value.replace(/[^0-9]/g, ""))} placeholder="0–7" keyboardType="number-pad" />
+            <Text style={[styles.fieldLabel, { color: colors.muted }]}>{t("weekly_driving_hours")}</Text>
+            <TextField label="" value={weeklyHours} onChangeText={(value) => setWeeklyHours(value.replace(/[^0-9.]/g, ""))} placeholder="0–120" keyboardType="decimal-pad" />
+            {!isOptionalNumberInRange(drivingDays, 0, 7, true) || !isOptionalNumberInRange(weeklyHours, 0, 120, false) ? <Text style={[styles.meta, { color: colors.highRisk }]}>{t("number_range_help")}</Text> : null}
+            <Text style={[styles.fieldLabel, { color: colors.muted }]}>{t("primary_driving_use")}</Text>
+            {renderChips(
+              PRIMARY_USES.map((value) => ({ value, label: t(`use_${value}` as TranslationKey) })),
+              primaryUse,
+              (value) => setPrimaryUse(value === primaryUse ? null : value)
+            )}
+            <Text style={[styles.fieldLabel, { color: colors.muted }]}>{t("typical_time_of_day")}</Text>
+            {renderChips(
+              DAY_PARTS.map((value) => ({ value, label: t(value === "day" ? "daytime" : value === "night" ? "nighttime" : "mixed") })),
+              timeOfDay,
+              (value) => setTimeOfDay(value === timeOfDay ? null : value)
+            )}
+          </>
+        ) : null}
+
+        {step === 5 ? (
+          <>
             <Text style={[styles.fieldLabel, { color: colors.muted }]}>{t("phone_placement")}</Text>
             {renderChips(
               PHONE_PLACEMENTS.map((value) => ({ value, label: t(value) })),
@@ -288,11 +360,32 @@ export function VehicleSetupScreen({ onDone }: Props) {
               (value) => setRoadContext(value === roadContext ? null : value)
             )}
             <Text style={[styles.meta, { color: colors.muted }]}>{t("road_context_help")}</Text>
+            <Text style={[styles.fieldLabel, { color: colors.muted }]}>{t("road_surface")}</Text>
+            {renderChips(
+              ROAD_SURFACES.map((value) => ({ value, label: t(value === "paved" ? "surface_paved" : value === "mixed" ? "surface_mixed" : "surface_unpaved") })),
+              roadSurface,
+              (value) => setRoadSurface(value === roadSurface ? null : value)
+            )}
           </>
         ) : null}
 
-        {step === 4 ? (
+        {step === 6 ? (
           <>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: modelImprovementOptIn }}
+              onPress={() => setModelImprovementOptIn((current) => !current)}
+              style={[styles.consentRow, { borderColor: colors.line, backgroundColor: colors.panelRaised }]}
+            >
+              <View style={[styles.checkbox, { borderColor: modelImprovementOptIn ? colors.lime : colors.muted, backgroundColor: modelImprovementOptIn ? colors.lime : "transparent" }]}>
+                <SuccessCheck checked={modelImprovementOptIn} color={colors.ink} size={16} />
+              </View>
+              <View style={styles.consentCopy}>
+                <Text style={[styles.consentTitle, { color: colors.heading }]}>{t("model_improvement_opt_in")}</Text>
+                <Text style={[styles.meta, { color: colors.muted }]}>{t("model_improvement_help")}</Text>
+              </View>
+            </Pressable>
+            <Text style={[styles.meta, { color: colors.muted }]}>{t("profile_data_note")}</Text>
             <View style={[styles.summaryCard, { backgroundColor: colors.darkSurface, borderColor: colors.line }]}>
               <SummaryRow label={t("vehicle_category")} value={selectedCategory?.label ?? t("vehicle_setup")} />
               <SummaryRow label={t("vehicle_type")} value={makeModel.trim() || "—"} />
@@ -308,6 +401,14 @@ export function VehicleSetupScreen({ onDone }: Props) {
               />
               <SummaryRow label={t("load_level")} value={loadLevel ? t(loadLevel as TranslationKey) : "—"} />
               <SummaryRow label={t("road_context")} value={roadContext ? t(roadContext as TranslationKey) : "—"} />
+              <SummaryRow label={t("licensed_years")} value={licensedYears || "—"} />
+              <SummaryRow label={t("driving_days_per_week")} value={drivingDays || "—"} />
+              <SummaryRow label={t("weekly_driving_hours")} value={weeklyHours || "—"} />
+              <SummaryRow label={t("primary_driving_use")} value={primaryUse ? t(`use_${primaryUse}` as TranslationKey) : "—"} />
+              <SummaryRow label={t("typical_time_of_day")} value={timeOfDay ? t(timeOfDay === "day" ? "daytime" : timeOfDay === "night" ? "nighttime" : "mixed") : "—"} />
+              <SummaryRow label={t("road_surface")} value={roadSurface ? t(roadSurface === "paved" ? "surface_paved" : roadSurface === "mixed" ? "surface_mixed" : "surface_unpaved") : "—"} />
+              <SummaryRow label={t("safety_training")} value={safetyTrainingChoice ? t(safetyTrainingChoice === "yes" ? "training_yes" : "training_no") : "—"} />
+              <SummaryRow label={t("model_improvement_opt_in")} value={t(modelImprovementOptIn ? "model_opted_in" : "model_opted_out")} />
               {selectedCategory ? (
                 <SummaryRow label={t("vehicle_mass")} value={`${selectedCategory.mass_kg} kg`} />
               ) : null}
@@ -366,6 +467,16 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
       </Text>
     </View>
   );
+}
+
+function optionalNumber(value: string): number | null {
+  return value.trim() === "" ? null : Number(value);
+}
+
+function isOptionalNumberInRange(value: string, min: number, max: number, wholeNumber: boolean): boolean {
+  if (value.trim() === "") return true;
+  const number = Number(value);
+  return Number.isFinite(number) && number >= min && number <= max && (!wholeNumber || Number.isInteger(number));
 }
 
 const styles = StyleSheet.create({
@@ -475,6 +586,10 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     marginTop: spacing.sm,
   },
+  consentRow: { flexDirection: "row", alignItems: "flex-start", gap: spacing.md, borderWidth: 1, borderRadius: radius.md, padding: spacing.md, marginTop: spacing.sm },
+  consentCopy: { flex: 1, gap: spacing.xs },
+  consentTitle: { fontSize: type.body, fontWeight: "800", lineHeight: 21 },
+  checkbox: { width: 24, height: 24, borderWidth: 2, borderRadius: 6, alignItems: "center", justifyContent: "center", marginTop: 1 },
   tuningTitle: {
     fontSize: type.body,
     fontWeight: "700",

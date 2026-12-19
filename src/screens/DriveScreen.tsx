@@ -1,17 +1,19 @@
 import React, { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import * as Location from "expo-location";
 
 import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { StatusPill } from "../components/StatusPill";
 import { useI18n } from "../i18n";
-import { formatDateTime, formatTimeAgo, titleCase } from "../lib/format";
+import { formatDateTime, formatTimeAgo, normalizedRiskLevel, titleCase } from "../lib/format";
 import { useApp } from "../state/AppContext";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
 import { LiveTripMonitor } from "./LiveTripMonitor";
 
 type Props = {
+  onStartTrip: () => void;
   onOpenResults: () => void;
   onFinalized?: (tripId: string) => void;
 };
@@ -45,14 +47,16 @@ function alertLabelKey(eventType: string): AlertLabelKey {
   }
 }
 
-export function DriveScreen({ onOpenResults, onFinalized }: Props) {
+export function DriveScreen({ onStartTrip, onOpenResults, onFinalized }: Props) {
   const colors = useThemeColors();
   const { t, translateDynamic } = useI18n();
+  const [locationGranted, setLocationGranted] = useState(Platform.OS === "web");
+  const [locationCanAskAgain, setLocationCanAskAgain] = useState(true);
   const [, setNow] = useState(Date.now());
   const {
     activeTrip,
-    busy,
     bufferedSampleCount,
+    busy,
     dismissLiveAlert,
     endTrip,
     finalizeTrip,
@@ -60,7 +64,7 @@ export function DriveScreen({ onOpenResults, onFinalized }: Props) {
     liveAlerts,
     pendingFinalizeTrip,
     phoneHandlingActive,
-    startTrip,
+    persistedQueuedCount,
     uploadSensorBatch,
     uploadedBurstCount,
   } = useApp();
@@ -70,14 +74,24 @@ export function DriveScreen({ onOpenResults, onFinalized }: Props) {
     return () => clearInterval(timer);
   }, []);
 
-  // After finalize, auto-navigate driver to trip detail.
-  const prevTripIdRef = React.useRef<string | null>(null);
   useEffect(() => {
-    if (latestResult?.trip_id && latestResult.trip_id !== prevTripIdRef.current && onFinalized) {
-      prevTripIdRef.current = latestResult.trip_id;
-      onFinalized(latestResult.trip_id);
+    if (Platform.OS === "web") return;
+    let active = true;
+    void Location.getForegroundPermissionsAsync().then((permission) => {
+      if (active) {
+        setLocationGranted(permission.granted);
+        setLocationCanAskAgain(permission.canAskAgain);
+      }
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, []);
+
+  async function handleFinalizeTrip() {
+    const finalizedTripId = await finalizeTrip();
+    if (finalizedTripId && onFinalized) {
+      await onFinalized(finalizedTripId);
     }
-  }, [latestResult?.trip_id, onFinalized]);
+  }
 
   const divider1 = <View key="d1" style={[styles.statDivider, { backgroundColor: colors.line }]} />;
   const divider2 = <View key="d2" style={[styles.statDivider, { backgroundColor: colors.line }]} />;
@@ -169,7 +183,7 @@ export function DriveScreen({ onOpenResults, onFinalized }: Props) {
                 </View>,
                 divider1,
                 <View key="s2" style={styles.stat}>
-                  <Text style={[styles.statValue, { color: colors.text }]}>{bufferedSampleCount}</Text>
+                  <Text style={[styles.statValue, { color: colors.text }]}>{bufferedSampleCount + persistedQueuedCount}</Text>
                   <Text style={[styles.statLabel, { color: colors.muted }]}>{t("samples_queued")}</Text>
                 </View>,
               ]}
@@ -179,12 +193,20 @@ export function DriveScreen({ onOpenResults, onFinalized }: Props) {
                 {formatDateTime(pendingFinalizeTrip.started_at)} {'\u2192'} {formatDateTime(pendingFinalizeTrip.ended_at)}
               </Text>
             </View>
-            <PrimaryButton label={t("finalize_trip")} onPress={finalizeTrip} loading={busy} />
+            <PrimaryButton label={t("finalize_trip")} onPress={handleFinalizeTrip} loading={busy} />
           </>
         ) : (
           <>
+            <Text style={[styles.prompt, { color: colors.muted }]}>{t("location_access_intro")}</Text>
+            {!locationGranted && Platform.OS !== "web" ? (
+              <View style={styles.permissionRecovery}>
+                <Text style={[styles.prompt, { color: colors.highRisk }]}>{t("location_access_denied")}</Text>
+                {!locationCanAskAgain ? <PrimaryButton label={t("open_app_settings")} onPress={() => void Linking.openSettings()} variant="secondary" /> : null}
+              </View>
+            ) : null}
+            <Text style={[styles.safetyNote, { color: colors.muted }]}>{t("park_before_controls")}</Text>
             <Text style={[styles.prompt, { color: colors.muted }]}>{t("no_active_trip_prompt")}</Text>
-            <PrimaryButton label={t("start_trip")} onPress={startTrip} loading={busy} />
+            <PrimaryButton label={t("start_trip")} onPress={onStartTrip} loading={busy} />
           </>
         )}
         </Card>
@@ -203,7 +225,7 @@ export function DriveScreen({ onOpenResults, onFinalized }: Props) {
               divider1,
               <View key="s2" style={styles.stat}>
                 <Text style={[styles.statValue, styles.statValueSmall, { color: colors.accentStrong }]}>
-                  {translateDynamic(titleCase(latestResult.risk_level || "unknown"))}
+                  {translateDynamic(titleCase(normalizedRiskLevel(latestResult.risk_level)))}
                 </Text>
                 <Text style={[styles.statLabel, { color: colors.muted }]}>{t("risk")}</Text>
               </View>,
@@ -354,6 +376,19 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.body,
     lineHeight: 22,
     marginBottom: spacing.sm,
+  },
+  safetyNote: {
+    fontSize: type.caption,
+    fontWeight: "700",
+    fontFamily: fontFamily.heading,
+    lineHeight: 20,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    backgroundColor: "rgba(245,166,35,0.12)",
+    borderRadius: radius.sm,
+  },
+  permissionRecovery: {
+    gap: spacing.sm,
   },
   reasonText: {
     fontSize: type.caption,

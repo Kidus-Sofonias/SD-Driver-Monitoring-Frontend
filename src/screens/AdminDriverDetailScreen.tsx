@@ -5,7 +5,7 @@ import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { SkeletonCard } from "../components/SkeletonShimmer";
 import { TextField } from "../components/TextField";
-import { formatDateTime, formatWholeNumber, titleCase } from "../lib/format";
+import { formatDateTime, formatWholeNumber, normalizedRiskLevel, titleCase } from "../lib/format";
 import { useI18n } from "../i18n";
 import { useApp } from "../state/AppContext";
 import { radius, spacing, type } from "../theme/tokens";
@@ -26,7 +26,7 @@ function renderDelta(value: number | null) {
 
 export function AdminDriverDetailScreen({ onBack, onOpenTrip }: Props) {
   const colors = useThemeColors();
-  const { t } = useI18n();
+  const { t, translateDynamic } = useI18n();
   const {
     busy,
     deleteAdminDriver,
@@ -256,16 +256,26 @@ export function AdminDriverDetailScreen({ onBack, onOpenTrip }: Props) {
     if (!normalizedEmail && !normalizedPassword) {
       return;
     }
-    await saveAdminDriverCredentials(driver.id, {
-      email: normalizedEmail && normalizedEmail !== driver.email ? normalizedEmail : undefined,
-      password: normalizedPassword || undefined,
-    });
+    try {
+      await saveAdminDriverCredentials(driver.id, {
+        email: normalizedEmail && normalizedEmail !== driver.email ? normalizedEmail : undefined,
+        password: normalizedPassword || undefined,
+      });
+    } catch {
+      setEditingCredentials(false);
+      return;
+    }
     setPassword("");
     setEditingCredentials(false);
   }
 
   async function handleDelete() {
-    await deleteAdminDriver(driver.id);
+    try {
+      await deleteAdminDriver(driver.id);
+    } catch {
+      setConfirmingDelete(false);
+      return;
+    }
     setConfirmingDelete(false);
     onBack();
   }
@@ -384,7 +394,7 @@ export function AdminDriverDetailScreen({ onBack, onOpenTrip }: Props) {
                       {t("score_badge", { score: trip.score ?? "--" })}
                     </Text>
                     <Text style={[styles.tripSubtle, { color: colors.text }]}>
-                      {titleCase(trip.risk_level || trip.status)}
+                      {translateDynamic(titleCase(normalizedRiskLevel(trip.risk_level)))}
                     </Text>
                   </View>
               </Pressable>

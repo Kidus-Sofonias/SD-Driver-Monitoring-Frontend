@@ -5,7 +5,7 @@ import { Card } from "../components/Card";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { StatusPill } from "../components/StatusPill";
 import { useI18n } from "../i18n";
-import { dateValueOf, formatDayDateTime, formatPercent, titleCase } from "../lib/format";
+import { dateValueOf, formatDayDateTime, formatPercent, normalizedRiskLevel, riskTone, titleCase } from "../lib/format";
 import { useApp } from "../state/AppContext";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
@@ -177,13 +177,13 @@ export function TripsScreen({ onOpenTrip, onStartTrip }: Props) {
                   <Text style={[styles.meta, { color: colors.muted }]}>{formatDayDateTime(trip.started_at)}</Text>
                 </View>
                 <StatusPill
-                  label={translateDynamic(titleCase(trip.risk_level || trip.status))}
-                  tone={trip.risk_level === "high" ? "bad" : trip.risk_level === "medium" ? "warn" : "good"}
+                  label={translateDynamic(titleCase(normalizedRiskLevel(trip.risk_level)))}
+                  tone={riskTone(trip.risk_level)}
                 />
               </View>
               <View style={styles.metrics}>
                 <Text style={[styles.meta, { color: colors.muted }]}>{`${t("today_score")}: ${trip.score ?? "--"}`}</Text>
-                <Text style={[styles.meta, { color: colors.muted }]}>{`${t("risk")}: ${translateDynamic(titleCase(trip.risk_level || "unknown"))}`}</Text>
+                <Text style={[styles.meta, { color: colors.muted }]}>{`${t("risk")}: ${translateDynamic(titleCase(normalizedRiskLevel(trip.risk_level)))}`}</Text>
                 <Text style={[styles.meta, { color: colors.muted }]}>{`${t("confidence")}: ${formatPercent(trip.confidence)}`}</Text>
               </View>
             </Card>

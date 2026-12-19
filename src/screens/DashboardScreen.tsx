@@ -8,7 +8,7 @@ import { MetricTile } from "../components/MetricTile";
 import { PrimaryButton } from "../components/PrimaryButton";
 import { StatusPill } from "../components/StatusPill";
 import { useI18n } from "../i18n";
-import { dateValueOf, formatDayDateTime, formatDurationSince, formatPercent, formatWholeNumber, titleCase } from "../lib/format";
+import { dateValueOf, formatDayDateTime, formatDurationSince, formatPercent, formatWholeNumber, normalizedRiskLevel, riskTone, titleCase } from "../lib/format";
 import { useApp } from "../state/AppContext";
 import { fontFamily, radius, spacing, type } from "../theme/tokens";
 import { useThemeColors } from "../theme/useTheme";
@@ -63,7 +63,7 @@ export function DashboardScreen({ onOpenDrive, onOpenResults, onOpenTrip, onStar
   const generatedEvents = latestResult?.events?.length ? latestResult.events : latestReview?.generated_events || [];
   const tripStateLabel = activeTrip ? t("trip_in_progress") : pendingFinalizeTrip ? t("ready_to_finalize") : t("no_active_trip");
   const tripStateTone = activeTrip ? "good" : pendingFinalizeTrip ? "warn" : "neutral";
-  const primaryActionLabel = activeTrip ? "Open live trip" : pendingFinalizeTrip ? "Finalize workflow" : "Start monitoring";
+  const primaryActionLabel = activeTrip ? t("open_live_trip") : pendingFinalizeTrip ? t("finalize_workflow") : t("start_monitoring");
   const primaryActionHandler = activeTrip ? onOpenDrive : pendingFinalizeTrip ? onOpenDrive : onStartTrip;
 
   // Today's Summary: aggregate stats from scored trips
@@ -92,8 +92,9 @@ export function DashboardScreen({ onOpenDrive, onOpenResults, onOpenTrip, onStar
             ? "down"
             : "flat"
         : "flat";
-    return { avgScore, avgConfidence, tripCount: tripPool.length, trend };
-  }, [scoredTrips]);
+    const scopeLabel = todayTrips.length >= 3 ? t("today_summary") : t("recent_trips");
+    return { avgScore, avgConfidence, tripCount: tripPool.length, trend, scopeLabel };
+  }, [scoredTrips, t]);
   const [summaryExpanded, setSummaryExpanded] = useState(false);
   const [eventsExpanded, setEventsExpanded] = useState(true);
   const summaryAnim = useRef(new Animated.Value(0)).current;
@@ -114,12 +115,17 @@ export function DashboardScreen({ onOpenDrive, onOpenResults, onOpenTrip, onStar
   return (
     <View style={styles.root}>
       {/* Today's Summary — collapsible */}
-      <Card delay={40}>
-        <Pressable onPress={() => setSummaryExpanded((prev) => !prev)} style={styles.summaryHeader}>
+      <Card delay={40} interactive>
+        <Pressable
+          onPress={() => setSummaryExpanded((prev) => !prev)}
+          style={styles.summaryHeader}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: summaryExpanded }}
+        >
           <View style={styles.summaryHeaderLeft}>
             <Text style={[styles.eyebrow, { color: colors.muted }]}>{t("recent_trips")}</Text>
             <View style={styles.summaryTitleRow}>
-              <Text style={[styles.summaryTitle, { color: colors.heading }]}>Today's Summary</Text>
+              <Text style={[styles.summaryTitle, { color: colors.heading }]}>{todaySummary.scopeLabel}</Text>
               {todaySummary.avgScore !== null ? (
                 <StatusPill
                   label={`${todaySummary.avgScore} ${todaySummary.trend === "up" ? "↑" : todaySummary.trend === "down" ? "↓" : "→"}`}
@@ -133,9 +139,9 @@ export function DashboardScreen({ onOpenDrive, onOpenResults, onOpenTrip, onStar
         <Animated.View style={{ maxHeight: summaryMaxHeight, overflow: "hidden" }}>
           <View style={[styles.summaryContent, { borderColor: colors.line }]}>
             <View style={styles.summaryMetrics}>
-              <MetricTile label="Avg Score" value={todaySummary.avgScore !== null ? String(todaySummary.avgScore) : "--"} />
-              <MetricTile label="Avg Confidence" value={todaySummary.avgConfidence !== null ? formatPercent(todaySummary.avgConfidence) : "--"} />
-              <MetricTile label="Trips Analyzed" value={String(todaySummary.tripCount)} />
+              <MetricTile label={t("avg_score")} value={todaySummary.avgScore !== null ? String(todaySummary.avgScore) : "--"} />
+              <MetricTile label={t("avg_confidence")} value={todaySummary.avgConfidence !== null ? formatPercent(todaySummary.avgConfidence) : "--"} />
+              <MetricTile label={t("trips_analyzed")} value={String(todaySummary.tripCount)} />
             </View>
           </View>
         </Animated.View>
@@ -166,7 +172,7 @@ export function DashboardScreen({ onOpenDrive, onOpenResults, onOpenTrip, onStar
         <View style={[styles.heroStatsGrid, isWide ? styles.heroStatsGridWide : styles.heroStatsGridStack]}>
           {[
             [t("today_score"), latestResult?.score?.toString() || latestCompletedTrip?.score?.toString() || "--"],
-            [t("risk"), translateDynamic(titleCase(latestResult?.risk_level || latestCompletedTrip?.risk_level || "not available"))],
+            [t("risk"), translateDynamic(titleCase(normalizedRiskLevel(latestResult?.risk_level ?? latestCompletedTrip?.risk_level)))],
             [t("confidence"), formatPercent(latestResult?.confidence ?? latestCompletedTrip?.confidence)],
             [t("events"), String(latestResult?.events_generated || latestResult?.events?.length || latestReview?.generated_event_count || 0)],
           ].map(([label, value], index) => (
@@ -250,21 +256,15 @@ export function DashboardScreen({ onOpenDrive, onOpenResults, onOpenTrip, onStar
             <PrimaryButton label={t("open_results")} onPress={onOpenResults} variant="secondary" />
           </View>
           <View style={[styles.resultRow, !isWide ? styles.resultRowStack : null]}>
-            <AnimatedScoreRing score={latestResult?.score ?? latestCompletedTrip?.score ?? null} size={152} />
+            <AnimatedScoreRing score={latestResult?.score ?? latestCompletedTrip?.score ?? null} size={152} caption={t("score_out_of_100")} />
             <View style={styles.resultSummary}>
               <Text style={[styles.cardTitle, { color: colors.heading }]}>
-                {latestCompletedTrip ? translateDynamic(titleCase(latestCompletedTrip.risk_level || "trip result")) : t("no_finalized_trip")}
+                {latestCompletedTrip ? translateDynamic(titleCase(normalizedRiskLevel(latestCompletedTrip.risk_level))) : t("no_finalized_trip")}
               </Text>
               <View style={styles.badgeRow}>
                 <StatusPill
-                  label={translateDynamic(titleCase(latestResult?.risk_level || latestCompletedTrip?.risk_level || "not available"))}
-                  tone={
-                    (latestResult?.risk_level || latestCompletedTrip?.risk_level) === "high"
-                      ? "bad"
-                      : (latestResult?.risk_level || latestCompletedTrip?.risk_level) === "medium"
-                        ? "warn"
-                      : "good"
-                  }
+                  label={translateDynamic(titleCase(normalizedRiskLevel(latestResult?.risk_level ?? latestCompletedTrip?.risk_level)))}
+                  tone={riskTone(latestResult?.risk_level ?? latestCompletedTrip?.risk_level)}
                 />
                 <StatusPill label={`${t("confidence")} ${formatPercent(latestResult?.confidence ?? latestCompletedTrip?.confidence)}`} tone="neutral" />
               </View>
@@ -279,7 +279,7 @@ export function DashboardScreen({ onOpenDrive, onOpenResults, onOpenTrip, onStar
           {reasons.length ? (
             <>
               <Text style={[styles.subsectionTitle, { color: colors.heading }]}>{t("top_reasons")}</Text>
-              {reasons.map((reason) => (
+              {reasons.map((reason: string) => (
                 <View key={reason} style={[styles.reasonChip, { backgroundColor: colors.panelRaised, borderColor: colors.line }]}>
                   <Text style={[styles.reasonText, { color: colors.text }]}>{translateDynamic(reason)}</Text>
                 </View>
@@ -311,8 +311,8 @@ export function DashboardScreen({ onOpenDrive, onOpenResults, onOpenTrip, onStar
                     <View style={[styles.historyBadges, isCompact ? styles.historyBadgesCompact : null]}>
                       <StatusPill label={`${t("today_score")} ${trip.score ?? "--"}`} tone="neutral" />
                       <StatusPill
-                        label={translateDynamic(titleCase(trip.risk_level || "unknown"))}
-                        tone={trip.risk_level === "high" ? "bad" : trip.risk_level === "medium" ? "warn" : "good"}
+                        label={translateDynamic(titleCase(normalizedRiskLevel(trip.risk_level)))}
+                        tone={riskTone(trip.risk_level)}
                       />
                       <StatusPill label={`${t("confidence")} ${formatPercent(trip.confidence)}`} tone="neutral" />
                     </View>

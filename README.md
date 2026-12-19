@@ -2,14 +2,14 @@
 
 Expo + React Native mobile frontend for the Safe Driving backend.
 
-> **Documentation:** full project docs live in `../docs/` (architecture, mobile app, 3D visualization, API reference, and an AI-agent guide). See `../docs/README.md` for the index.
+> **Documentation:** full project docs live in `../docs/` (architecture, mobile app, API reference, and an AI-agent guide). See `../docs/README.md` for the index.
 
 ## What is included
 
 - Email/password auth
 - Driver dashboard
 - Trip control flow: start, upload sample bursts, end, finalize
-- Results and trip history
+- Results, trip history, route maps, and sensor timeline playback
 - Review dashboard and trip review details
 - Configurable backend URL
 - Mock sensor burst generator that matches the backend sample payload shape

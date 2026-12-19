@@ -12,6 +12,12 @@ export type TranslationKey =
   | "trip_results"
   | "trip_history"
   | "trip_details"
+  | "download_trip_data"
+  | "download_failed"
+  | "data_exports"
+  | "app_backup_title"
+  | "download_app_backup"
+  | "app_backup_help"
   | "review_dashboard"
   | "settings"
   | "loading_app"
@@ -22,6 +28,7 @@ export type TranslationKey =
   | "dark"
   | "language"
   | "connection"
+  | "connection_saved"
   | "account"
   | "english"
   | "amharic"
@@ -80,15 +87,61 @@ export type TranslationKey =
   | "generated_events"
   | "latest_event_summary"
   | "generated_events_empty"
-  | "latest_trip_result"
-  | "awaiting_finalized_trip"
-  | "results_page_live"
-  | "results_page_fallback"
   | "results_page_empty"
   | "probability"
   | "processed"
   | "no_reasons_yet"
   | "events_empty_after_finalize"
+  | "results_quick_read"
+  | "results_steady_title"
+  | "results_mixed_title"
+  | "results_attention_title"
+  | "results_no_score_title"
+  | "results_steady_help"
+  | "results_mixed_help"
+  | "results_attention_help"
+  | "results_no_score_help"
+  | "results_score_scale"
+  | "results_signals_count"
+  | "results_one_signal"
+  | "results_no_signals"
+  | "score_out_of_100"
+  | "score_learn_more"
+  | "score_learn_more_title"
+  | "score_learn_more_intro"
+  | "score_learn_more_scale_title"
+  | "score_learn_more_scale_body"
+  | "score_learn_more_signals_title"
+  | "score_learn_more_signals_body"
+  | "score_learn_more_feedback_title"
+  | "score_learn_more_feedback_body"
+  | "score_feedback_not_satisfied"
+  | "score_feedback_button"
+  | "score_feedback_title"
+  | "score_feedback_intro"
+  | "score_feedback_category"
+  | "score_feedback_score_inaccurate"
+  | "score_feedback_event_inaccurate"
+  | "score_feedback_missing_context"
+  | "score_feedback_other"
+  | "score_feedback_notes"
+  | "score_feedback_placeholder"
+  | "score_feedback_send"
+  | "score_feedback_sent"
+  | "score_feedback_error"
+  | "results_show_reasons"
+  | "results_hide_reasons"
+  | "results_show_events"
+  | "results_hide_events"
+  | "admin_review_context"
+  | "admin_review_context_help"
+  | "admin_review_differs"
+  | "admin_review_agrees"
+  | "admin_review_pending"
+  | "admin_model_version"
+  | "admin_feature_version"
+  | "admin_reviewed_label"
+  | "driver_score_feedback"
   | "choose_trip_details"
   | "back_to_history"
   | "reasons"
@@ -148,6 +201,8 @@ export type TranslationKey =
   | "delete"
   | "delete_driver"
   | "delete_driver_confirm"
+  | "driver_deleted_title"
+  | "driver_deleted_message"
   | "selected_trip"
   | "trip_review_detail"
   | "trip_id"
@@ -159,17 +214,51 @@ export type TranslationKey =
   | "mark_safe"
   | "mark_risky"
   | "clear_label"
+  | "clear_input"
   | "events_label"
   | "all_trips_history"
   | "no_events"
   | "latest_finalized_trip"
   | "post_analysis_summary"
   | "trip_ended"
+  | "trip_driver"
+  | "trip_vehicle"
   | "started"
+  | "ended"
   | "finalize_trip"
   | "finalize_again"
   | "open_trip_results"
   | "no_active_trip_prompt"
+  | "location_access_intro"
+  | "location_access_denied"
+  | "allow_location"
+  | "open_app_settings"
+  | "park_before_controls"
+  | "score_scale_explanation"
+  | "show_location"
+  | "hide_location"
+  | "confirm_password"
+  | "error_title"
+  | "input_error_title"
+  | "invalid_credentials_error"
+  | "email_invalid"
+  | "password_required"
+  | "password_length_help"
+  | "password_mismatch"
+  | "driver_signup_help"
+  | "driver_first_trip_next"
+  | "admin_access_help"
+  | "create_driver_account"
+  | "more"
+  | "pause"
+  | "play"
+  | "today_summary"
+  | "avg_score"
+  | "avg_confidence"
+  | "trips_analyzed"
+  | "open_live_trip"
+  | "finalize_workflow"
+  | "start_monitoring"
   | "sync_sensor_batch"
   | "uploading_live_samples"
   | "samples_waiting_sync"
@@ -221,6 +310,13 @@ export type TranslationKey =
   | "live_route"
   | "event_timeline"
   | "weather"
+  | "data_source"
+  | "device_sensor_data"
+  | "last_sample"
+  | "weather_provider"
+  | "weather_at_latest_location"
+  | "weather_at_trip_start"
+  | "weather_observed_at"
   | "forecast"
   | "acceleration"
   | "location"
@@ -229,6 +325,9 @@ export type TranslationKey =
   | "queue_capped"
   | "offline_queued"
   | "map_and_route"
+  | "open_full_map"
+  | "gps_points"
+  | "average_speed"
   | "provisional_score"
   | "event_counters"
   | "trip_stats"
@@ -266,8 +365,6 @@ export type TranslationKey =
   | "detection_tuning"
   | "detection_tuning_help"
   | "vehicle_mass"
-  | "vehicle_3d"
-  | "live_vehicle_motion"
   | "step_of"
   | "back"
   | "next"
@@ -297,14 +394,45 @@ export type TranslationKey =
   | "step_drivetrain_help"
   | "step_context_title"
   | "step_context_help"
+  | "step_experience_title"
+  | "step_experience_help"
+  | "step_routine_title"
+  | "step_routine_help"
+  | "step_sensing_title"
+  | "step_sensing_help"
+  | "licensed_years"
+  | "driving_days_per_week"
+  | "weekly_driving_hours"
+  | "primary_driving_use"
+  | "use_personal"
+  | "use_commute"
+  | "use_delivery"
+  | "use_passenger_service"
+  | "use_freight"
+  | "use_public_service"
+  | "use_other"
+  | "typical_time_of_day"
+  | "daytime"
+  | "nighttime"
+  | "road_surface"
+  | "surface_paved"
+  | "surface_mixed"
+  | "surface_unpaved"
+  | "safety_training"
+  | "training_yes"
+  | "training_no"
+  | "model_data_choice"
+  | "model_data_choice_help"
+  | "model_improvement_opt_in"
+  | "model_improvement_help"
+  | "profile_data_note"
+  | "model_opted_in"
+  | "model_opted_out"
+  | "number_range_help"
+  | "driver_profile"
+  | "edit_driver_profile"
   | "step_review_title"
   | "step_review_help"
-  | "trip_replay"
-  | "replay_title"
-  | "play"
-  | "pause"
-  | "restart"
-  | "kmh"
   | "samples_word";
 
 const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>> = {
@@ -318,6 +446,12 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     trip_results: "Trip Results",
     trip_history: "Trip History",
     trip_details: "Trip details",
+    download_trip_data: "Download trip GPS and sensor data",
+    download_failed: "Download failed",
+    data_exports: "Data exports",
+    app_backup_title: "Full application data backup",
+    download_app_backup: "Download app backup",
+    app_backup_help: "CSV tables include personal and location data; store the archive securely. Passwords and authentication secrets are excluded.",
     review_dashboard: "Review Dashboard",
     settings: "Settings",
     loading_app: "Loading app...",
@@ -328,6 +462,7 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     dark: "Dark",
     language: "Language",
     connection: "Connection",
+    connection_saved: "Connection settings saved.",
     account: "Account",
     english: "English",
     amharic: "Amharic",
@@ -350,6 +485,13 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     drive_overview: "Drive overview",
     dashboard_intro: "Live trip status, latest scoring, and generated events without the old preview clutter.",
     today_score: "Today score",
+    today_summary: "Today's Summary",
+    avg_score: "Avg Score",
+    avg_confidence: "Avg Confidence",
+    trips_analyzed: "Trips Analyzed",
+    open_live_trip: "Open live trip",
+    finalize_workflow: "Finalize workflow",
+    start_monitoring: "Start monitoring",
     risk: "Risk",
     confidence: "Confidence",
     events: "Events",
@@ -386,15 +528,61 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     generated_events: "Generated events",
     latest_event_summary: "Latest event summary",
     generated_events_empty: "Generated events appear here after a trip is finalized.",
-    latest_trip_result: "Latest trip result",
-    awaiting_finalized_trip: "Awaiting finalized trip",
-    results_page_live: "This page shows the last finalized trip returned by the backend after processing completes.",
-    results_page_fallback: "This page is reading the most recent finalized trip already stored on the backend.",
     results_page_empty: "Finalize a trip and the backend will populate this page with score, risk, confidence, reasons, and generated events.",
     probability: "Probability",
     processed: "Processed",
     no_reasons_yet: "No finalized trip reasons yet.",
     events_empty_after_finalize: "Event cards will appear here after a trip is finalized.",
+    results_quick_read: "A quick read",
+    results_steady_title: "A steady drive",
+    results_mixed_title: "Room to grow",
+    results_attention_title: "A few moments need attention",
+    results_no_score_title: "Your score will appear here",
+    results_steady_help: "Your score suggests a smooth trip. Keep building on these habits.",
+    results_mixed_help: "A few driving moments lowered your score. Small adjustments can help next trip.",
+    results_attention_help: "Some driving moments need extra care. Review the signals below and take your time next trip.",
+    results_no_score_help: "Finish processing a trip to see a clear, useful summary of your driving.",
+    results_score_scale: "Higher scores mean safer trips.",
+    results_signals_count: "{count} driving signals",
+    results_one_signal: "1 driving signal",
+    results_no_signals: "No notable driving signals were detected on this trip.",
+    score_out_of_100: "out of 100",
+    score_learn_more: "Learn how scores work",
+    score_learn_more_title: "How your score works",
+    score_learn_more_intro: "Your trip score summarizes the safety signals recorded during this trip. It is a guide to help you reflect—not a judgment of you.",
+    score_learn_more_scale_title: "A simple 0–100 scale",
+    score_learn_more_scale_body: "Higher scores generally indicate safer driving patterns in the data we captured.",
+    score_learn_more_signals_title: "What can affect it?",
+    score_learn_more_signals_body: "Patterns detected from GPS and motion data can influence the result. Check this trip's reasons and signals to understand what stood out.",
+    score_learn_more_feedback_title: "Doesn't feel right?",
+    score_learn_more_feedback_body: "Tell us what seems wrong. Your feedback is attached to this trip for an admin to review.",
+    score_feedback_not_satisfied: "Not satisfied with this score?",
+    score_feedback_button: "Share feedback",
+    score_feedback_title: "Help us understand",
+    score_feedback_intro: "Your note will be attached to this trip and shared with the admin team.",
+    score_feedback_category: "What doesn't feel right?",
+    score_feedback_score_inaccurate: "The score doesn't reflect my trip",
+    score_feedback_event_inaccurate: "A driving signal looks incorrect",
+    score_feedback_missing_context: "Important context is missing",
+    score_feedback_other: "Something else",
+    score_feedback_notes: "Add a note (optional)",
+    score_feedback_placeholder: "Tell us a little more about your trip",
+    score_feedback_send: "Send feedback",
+    score_feedback_sent: "Thanks. Your feedback has been sent to the admin team for review.",
+    score_feedback_error: "We couldn't send your feedback. Please try again.",
+    results_show_reasons: "Why this score?",
+    results_hide_reasons: "Hide score details",
+    results_show_events: "See driving signals",
+    results_hide_events: "Hide driving signals",
+    admin_review_context: "Review context",
+    admin_review_context_help: "Compare the model result with the human review and see which versions produced it.",
+    admin_review_differs: "Human review differs from model",
+    admin_review_agrees: "Human review aligns with model",
+    admin_review_pending: "Awaiting human review",
+    admin_model_version: "Model version",
+    admin_feature_version: "Feature version",
+    admin_reviewed_label: "Human review",
+    driver_score_feedback: "Driver score feedback",
     choose_trip_details: "Choose a finalized trip from history to open its full detail view.",
     back_to_history: "Back to history",
     reasons: "Reasons",
@@ -454,6 +642,8 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     delete: "Delete",
     delete_driver: "Delete driver",
     delete_driver_confirm: "Delete {email} and all their trips? This cannot be undone.",
+    driver_deleted_title: "Driver deleted",
+    driver_deleted_message: "The driver account and its trip data were deleted.",
     selected_trip: "Selected trip",
     trip_review_detail: "Trip review detail",
     trip_id: "Trip ID",
@@ -465,17 +655,44 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     mark_safe: "Mark safe",
     mark_risky: "Mark risky",
     clear_label: "Clear label",
+    clear_input: "Clear text",
     events_label: "Events",
     no_events: "No events",
     all_trips_history: "All trips history",
     latest_finalized_trip: "Latest finalized trip",
     post_analysis_summary: "Post-analysis summary",
     trip_ended: "Trip ended",
+    trip_driver: "Driver",
+    trip_vehicle: "Vehicle",
     started: "Started",
+    ended: "Ended",
     finalize_trip: "Finalize trip",
     finalize_again: "Finalize again",
     open_trip_results: "Open trip results",
     no_active_trip_prompt: "No active trip right now. Start a trip to begin tracking.",
+    location_access_intro: "Allow location while using the app so your trip can include a route. Phone motion sensors do not need a separate permission.",
+    location_access_denied: "Location access is off. Enable it in app settings to record a trip route.",
+    allow_location: "Allow location",
+    open_app_settings: "Open app settings",
+    park_before_controls: "For safety, set up your trip before driving and use controls only when parked.",
+    score_scale_explanation: "Scores range from 0 to 100; higher scores indicate safer trips. The reasons below summarize signals that contributed to this result.",
+    show_location: "Show location",
+    hide_location: "Hide location",
+    confirm_password: "Confirm password",
+    error_title: "Something went wrong",
+    input_error_title: "Check your details",
+    invalid_credentials_error: "The email or password is incorrect.",
+    email_invalid: "Enter a valid email address to continue.",
+    password_required: "Enter your password to continue.",
+    password_length_help: "Use 8–72 characters.",
+    password_mismatch: "Those passwords do not match yet.",
+    driver_signup_help: "Create a driver account. Fleet administrator access is assigned by your organization.",
+    driver_first_trip_next: "Next: choose your vehicle, then allow location access before your first trip.",
+    admin_access_help: "Need access? Ask your fleet administrator to create or enable your account.",
+    create_driver_account: "Start with one account.",
+    more: "More",
+    pause: "Pause",
+    play: "Play",
     sync_sensor_batch: "Sync sensor batch",
     uploading_live_samples: "Collecting live samples",
     samples_waiting_sync: "{count} samples waiting to sync",
@@ -527,6 +744,13 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     live_route: "Live route",
     event_timeline: "Event timeline",
     weather: "Weather",
+    data_source: "Data source",
+    device_sensor_data: "Device GPS + motion sensors",
+    last_sample: "Last sample",
+    weather_provider: "Source: {source}",
+    weather_at_latest_location: "For latest trip location",
+    weather_at_trip_start: "For trip start location",
+    weather_observed_at: "Weather time",
     forecast: "Forecast",
     acceleration: "Acceleration",
     location: "Location",
@@ -535,6 +759,9 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     queue_capped: "{dropped} oldest samples dropped — queue is full",
     offline_queued: "{count} saved offline",
     map_and_route: "Map & route",
+    open_full_map: "Open full map",
+    gps_points: "GPS points",
+    average_speed: "Average speed",
     provisional_score: "Provisional — updates live, final score at end",
     event_counters: "Event counters",
     trip_stats: "Trip stats",
@@ -572,8 +799,6 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     detection_tuning: "Detection tuning",
     detection_tuning_help: "Heavier vehicles trigger braking and turning alerts sooner, and tolerate more road bounce.",
     vehicle_mass: "Mass",
-    vehicle_3d: "3D vehicle",
-    live_vehicle_motion: "Live vehicle motion",
     step_of: "Step {current} of {total}",
     back: "Back",
     next: "Next",
@@ -603,14 +828,45 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     step_drivetrain_help: "Drive type and transmission refine acceleration and braking expectations.",
     step_context_title: "Driving context",
     step_context_help: "Phone placement, load and roads let the model read your trips correctly.",
+    step_experience_title: "Your driving experience",
+    step_experience_help: "A few optional details help us compare driving patterns fairly. No license number or date of birth is requested.",
+    step_routine_title: "Your usual driving",
+    step_routine_help: "Tell us what a typical week looks like. Estimates are fine, and every answer is optional.",
+    step_sensing_title: "Road and phone setup",
+    step_sensing_help: "These details help interpret motion signals and braking context.",
+    licensed_years: "Years licensed to drive",
+    driving_days_per_week: "Driving days in a typical week",
+    weekly_driving_hours: "Driving hours in a typical week",
+    primary_driving_use: "Main reason you drive",
+    use_personal: "Personal",
+    use_commute: "Commute",
+    use_delivery: "Delivery",
+    use_passenger_service: "Passenger service",
+    use_freight: "Freight",
+    use_public_service: "Public service",
+    use_other: "Other",
+    typical_time_of_day: "When do you usually drive?",
+    daytime: "Mostly daytime",
+    nighttime: "Mostly night",
+    road_surface: "Road surfaces you use most",
+    surface_paved: "Mostly paved",
+    surface_mixed: "Mixed surfaces",
+    surface_unpaved: "Mostly unpaved",
+    safety_training: "Have you completed formal driver safety training?",
+    training_yes: "Yes",
+    training_no: "No",
+    model_data_choice: "Your data choice",
+    model_data_choice_help: "Trip data is used to provide your trip history and safety results. You can separately choose whether trip data without your account details may support future model improvement.",
+    model_improvement_opt_in: "Allow trip data without my account details to support future model improvement",
+    model_improvement_help: "Optional. This does not affect your trip scores. You can change this choice later in your driver profile.",
+    profile_data_note: "We don’t ask for your exact birth date, home address, phone number, or license number. Your location is collected only during an active trip for route and driving analysis.",
+    model_opted_in: "Opted in to future model improvement",
+    model_opted_out: "Not opted in to future model improvement",
+    number_range_help: "Use a number in the range shown, or leave this blank.",
+    driver_profile: "Driver profile",
+    edit_driver_profile: "Review or edit profile",
     step_review_title: "Review",
     step_review_help: "This is what tunes your detection. You can change it anytime in Settings.",
-    trip_replay: "Trip replay",
-    replay_title: "Synchronized replay",
-    play: "Play",
-    pause: "Pause",
-    restart: "Restart",
-    kmh: "km/h",
     samples_word: "samples",
   },
   am: {
@@ -619,6 +875,12 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     trip_results: "የጉዞ ውጤቶች",
     trip_history: "የጉዞ ታሪክ",
     trip_details: "የጉዞ ዝርዝር",
+    download_trip_data: "የጉዞ GPS እና ሴንሰር ውሂብ አውርድ",
+    download_failed: "ማውረድ አልተሳካም",
+    data_exports: "የውሂብ ማውጫዎች",
+    app_backup_title: "የመተግበሪያ ውሂብ ሙሉ ቅጂ",
+    download_app_backup: "የመተግበሪያ ቅጂ አውርድ",
+    app_backup_help: "የCSV ሰንጠረዦች የግል እና የአካባቢ ውሂብ ይይዛሉ፤ ፋይሉን በደህና ያስቀምጡ። የይለፍ ቃል እና የማረጋገጫ ሚስጥሮች አይካተቱም።",
     review_dashboard: "የግምገማ ሰሌዳ",
     settings: "ቅንብሮች",
     loading_app: "መተግበሪያው በመጫን ላይ...",
@@ -629,6 +891,7 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     dark: "ጨለማ",
     language: "ቋንቋ",
     connection: "ግንኙነት",
+    connection_saved: "የግንኙነት ቅንብሮች ተቀምጠዋል።",
     account: "መለያ",
     english: "እንግሊዝኛ",
     amharic: "አማርኛ",
@@ -651,6 +914,13 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     drive_overview: "የመንዳት እይታ",
     dashboard_intro: "የቀጥታ ጉዞ ሁኔታ፣ የቅርብ ጊዜ ውጤት እና የተፈጠሩ ክስተቶች በአንድ ቦታ።",
     today_score: "የዛሬ ነጥብ",
+    today_summary: "የዛሬ ማጠቃለያ",
+    avg_score: "አማካይ ነጥብ",
+    avg_confidence: "አማካይ እምነት",
+    trips_analyzed: "የተመረመሩ ጉዞዎች",
+    open_live_trip: "ቀጥታ ጉዞ ክፈት",
+    finalize_workflow: "ሂደትን ጨርስ",
+    start_monitoring: "ክትትል ጀምር",
     risk: "አደጋ",
     confidence: "እምነት",
     events: "ክስተቶች",
@@ -686,15 +956,61 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     generated_events: "የተፈጠሩ ክስተቶች",
     latest_event_summary: "የቅርብ ጊዜ የክስተት ማጠቃለያ",
     generated_events_empty: "ጉዞ ከተጠናቀቀ በኋላ ክስተቶች እዚህ ይታያሉ።",
-    latest_trip_result: "የቅርብ ጊዜ የጉዞ ውጤት",
-    awaiting_finalized_trip: "የተጠናቀቀ ጉዞ በመጠባበቅ ላይ",
-    results_page_live: "ይህ ገጽ ከጀርባው የመጨረሻ የተጠናቀቀ ጉዞ ውጤትን ያሳያል።",
-    results_page_fallback: "ይህ ገጽ በጀርባው ውስጥ የተቀመጠውን የቅርብ ጊዜ የተጠናቀቀ ጉዞ ያሳያል።",
     results_page_empty: "ጉዞ ከጨረስክ በኋላ ነጥብ፣ አደጋ፣ እምነት፣ ምክንያቶች እና ክስተቶች እዚህ ይመጣሉ።",
     probability: "እድል",
     processed: "የተሰራበት",
     no_reasons_yet: "ገና ምክንያቶች የሉም።",
     events_empty_after_finalize: "ጉዞ ከተጠናቀቀ በኋላ ክስተት ካርዶች እዚህ ይታያሉ።",
+    results_quick_read: "አጭር ማጠቃለያ",
+    results_steady_title: "የተረጋጋ ጉዞ",
+    results_mixed_title: "ለማሻሻል እድል አለ",
+    results_attention_title: "ጥቂት ጊዜያት ተጨማሪ ጥንቃቄ ይፈልጋሉ",
+    results_no_score_title: "ነጥብዎ እዚህ ይታያል",
+    results_steady_help: "ነጥቡ ለስላሳ ጉዞ እንዳደረጉ ያመለክታል። ጥሩ ልምዶችዎን ይቀጥሉ።",
+    results_mixed_help: "ጥቂት የአሽከርካሪነት ሁኔታዎች ነጥብዎን ቀንሰዋል። ትንሽ ማስተካከያ በሚቀጥለው ጉዞ ይረዳል።",
+    results_attention_help: "አንዳንድ የአሽከርካሪነት ሁኔታዎች ተጨማሪ ጥንቃቄ ይፈልጋሉ። ምልክቶቹን ይመልከቱና በሚቀጥለው ጉዞ ጊዜ ይውሰዱ።",
+    results_no_score_help: "ጉዞውን ካጠናቀቁ በኋላ ግልጽ የአሽከርካሪነት ማጠቃለያ ይመልከቱ።",
+    results_score_scale: "ከፍተኛ ነጥብ የበለጠ ደህንነት ያለው ጉዞ ማለት ነው።",
+    results_signals_count: "{count} የአሽከርካሪነት ምልክቶች",
+    results_one_signal: "1 የአሽከርካሪነት ምልክት",
+    results_no_signals: "በዚህ ጉዞ ላይ ጉልህ የአሽከርካሪነት ምልክቶች አልተገኙም።",
+    score_out_of_100: "ከ100",
+    score_learn_more: "ነጥቡ እንዴት እንደሚሰራ ይወቁ",
+    score_learn_more_title: "ነጥብዎ እንዴት ይሰራል?",
+    score_learn_more_intro: "የጉዞ ነጥብዎ በዚህ ጉዞ የተመዘገቡ የደህንነት ምልክቶችን ያጠቃልላል። ለማሰብ የሚረዳ መመሪያ ነው፤ የግል ፍርድ አይደለም።",
+    score_learn_more_scale_title: "ቀላል ከ0–100 መለኪያ",
+    score_learn_more_scale_body: "ከፍተኛ ነጥብ በተመዘገበው መረጃ የበለጠ ደህንነት ያለው አሽከርካሪነት ማለት ነው።",
+    score_learn_more_signals_title: "ምን ሊያሳድርበት ይችላል?",
+    score_learn_more_signals_body: "ከGPS እና ከእንቅስቃሴ መረጃ የተገኙ ሁኔታዎች ውጤቱን ሊቀይሩ ይችላሉ። ምን እንደታየ ለማወቅ ምክንያቶቹን እና ምልክቶቹን ይመልከቱ።",
+    score_learn_more_feedback_title: "ውጤቱ ትክክል አይመስልም?",
+    score_learn_more_feedback_body: "ችግሩን ይንገሩን። አስተያየትዎ ለአስተዳዳሪ ግምገማ ከዚህ ጉዞ ጋር ይቀመጣል።",
+    score_feedback_not_satisfied: "በዚህ ነጥብ አልረኩም?",
+    score_feedback_button: "አስተያየት ላክ",
+    score_feedback_title: "እንድንረዳ ይርዱን",
+    score_feedback_intro: "አስተያየብዎ ከዚህ ጉዞ ጋር ተያይዞ ለአስተዳዳሪዎች ይታያል።",
+    score_feedback_category: "ምን ትክክል አይመስልም?",
+    score_feedback_score_inaccurate: "ነጥቡ የጉዞዬን ሁኔታ አያሳይም",
+    score_feedback_event_inaccurate: "አንድ የአሽከርካሪነት ምልክት ስህተት ይመስላል",
+    score_feedback_missing_context: "አስፈላጊ ሁኔታ ተዘንግቷል",
+    score_feedback_other: "ሌላ ነገር",
+    score_feedback_notes: "ማስታወሻ ያክሉ (አማራጭ)",
+    score_feedback_placeholder: "ስለ ጉዞዎ ትንሽ ይንገሩን",
+    score_feedback_send: "አስተያየት ላክ",
+    score_feedback_sent: "እናመሰግናለን። አስተያየትዎ ለአስተዳዳሪ ግምገማ ተልኳል።",
+    score_feedback_error: "አስተያየቱን መላክ አልተቻለም። እንደገና ይሞክሩ።",
+    results_show_reasons: "ይህን ነጥብ ምን አስከተለው?",
+    results_hide_reasons: "ዝርዝሩን ደብቅ",
+    results_show_events: "የአሽከርካሪነት ምልክቶችን አሳይ",
+    results_hide_events: "ምልክቶቹን ደብቅ",
+    admin_review_context: "የግምገማ አውድ",
+    admin_review_context_help: "የስርዓቱን ውጤት ከሰው ግምገማ ጋር ያነጻጽሩ።",
+    admin_review_differs: "የሰው ግምገማ ከስርዓቱ ይለያል",
+    admin_review_agrees: "የሰው ግምገማ ከስርዓቱ ጋር ይስማማል",
+    admin_review_pending: "የሰው ግምገማ በመጠባበቅ ላይ",
+    admin_model_version: "የሞዴል ስሪት",
+    admin_feature_version: "የባህሪ ስሪት",
+    admin_reviewed_label: "የሰው ግምገማ",
+    driver_score_feedback: "የአሽከርካሪ ነጥብ አስተያየት",
     choose_trip_details: "የተጠናቀቀ ጉዞ ከታሪኩ ላይ ምረጥ እና ዝርዝሩን ክፈት።",
     back_to_history: "ወደ ታሪክ ተመለስ",
     reasons: "ምክንያቶች",
@@ -720,17 +1036,44 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     mark_safe: "ደህንነተኛ አድርግ",
     mark_risky: "አደገኛ አድርግ",
     clear_label: "ምልክት አጥፋ",
+    clear_input: "ጽሑፍ አጥፋ",
     events_label: "ክስተቶች",
     no_events: "ክስተት የለም",
     all_trips_history: "ሁሉም የጉዞ ታሪክ",
     latest_finalized_trip: "የቅርብ ጊዜ የተጠናቀቀ ጉዞ",
     post_analysis_summary: "ከሂደት በኋላ ማጠቃለያ",
     trip_ended: "ጉዞ ተጠናቋል",
+    trip_driver: "አሽከርካሪ",
+    trip_vehicle: "ተሽከርካሪ",
     started: "የጀመረበት",
+    ended: "የተጠናቀቀበት",
     finalize_trip: "ጉዞ ጨርስ",
     finalize_again: "እንደገና ጨርስ",
     open_trip_results: "የጉዞ ውጤቶችን ክፈት",
     no_active_trip_prompt: "አሁን ንቁ ጉዞ የለም። መከታተል ለመጀመር ጉዞ ጀምር።",
+    location_access_intro: "የጉዞ መንገድዎን ለመመዝገብ መተግበሪያውን በሚጠቀሙበት ጊዜ የአካባቢ ፈቃድ ይስጡ። የስልክ እንቅስቃሴ ዳሳሾች የተለየ ፈቃድ አይፈልጉም።",
+    location_access_denied: "የአካባቢ ፈቃድ ጠፍቷል። የጉዞ መንገድ ለመመዝገብ በመተግበሪያ ቅንብሮች ያብሩት።",
+    allow_location: "የአካባቢ ፈቃድ ስጥ",
+    open_app_settings: "የመተግበሪያ ቅንብሮችን ክፈት",
+    park_before_controls: "ለደህንነት፣ ከመንዳትዎ በፊት ጉዞዎን ያዘጋጁ እና በቆሙ ጊዜ ብቻ መቆጣጠሪያዎችን ይጠቀሙ።",
+    score_scale_explanation: "ውጤቶች ከ0 እስከ 100 ናቸው፤ ከፍተኛ ውጤት ደህንነቱ የተሻለ ጉዞ ያመለክታል። ከታች ያሉት ምክንያቶች ለውጤቱ የተጠቀሙ ምልክቶችን ያጠቃልላሉ።",
+    show_location: "አካባቢን አሳይ",
+    hide_location: "አካባቢን ደብቅ",
+    confirm_password: "የይለፍ ቃል ያረጋግጡ",
+    error_title: "ችግር ተፈጥሯል",
+    input_error_title: "ያስገቡትን መረጃ ያረጋግጡ",
+    invalid_credentials_error: "ኢሜይሉ ወይም የይለፍ ቃሉ ትክክል አይደለም።",
+    email_invalid: "ለመቀጠል ትክክለኛ ኢሜይል ያስገቡ።",
+    password_required: "ለመቀጠል የይለፍ ቃልዎን ያስገቡ።",
+    password_length_help: "ከ8 እስከ 72 ቁምፊዎችን ይጠቀሙ።",
+    password_mismatch: "የይለፍ ቃሎቹ አይዛመዱም።",
+    driver_signup_help: "የአሽከርካሪ መለያ ይፍጠሩ። የፍሊት አስተዳዳሪ መዳረሻ በድርጅትዎ ይሰጣል።",
+    driver_first_trip_next: "ቀጣይ፦ ተሽከርካሪዎን ይምረጡ፣ ከዚያም ከመጀመሪያው ጉዞዎ በፊት የአካባቢ ፈቃድ ይስጡ።",
+    admin_access_help: "መዳረሻ ይፈልጋሉ? የፍሊት አስተዳዳሪዎ መለያዎን እንዲፈጥር ወይም እንዲያነቃ ይጠይቁ።",
+    create_driver_account: "በአንድ መለያ ይጀምሩ።",
+    more: "ተጨማሪ",
+    pause: "ለአፍታ አቁም",
+    play: "አጫውት",
     sync_sensor_batch: "የሴንሰር ቡድን አመሳስል",
     drivers: "አሽከርካሪዎች",
     driver_record: "የአሽከርካሪ መዝገብ",
@@ -782,6 +1125,8 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     delete: "አጥፋ",
     delete_driver: "አሽከርካሪ ሰርዝ",
     delete_driver_confirm: "{email} እና ሁሉንም ጉዞዎቻቸውን ይሰርዙ? ይህ ሊቀለበስ አይችልም።",
+    driver_deleted_title: "አሽከርካሪ ተሰርዟል",
+    driver_deleted_message: "የአሽከርካሪው መለያ እና የጉዞ ውሂቡ ተሰርዟል።",
     uploading_live_samples: "የቀጥታ ሳምፕሎች በመሰብሰብ ላይ",
     samples_waiting_sync: "{count} ሳምፕሎች ለማመሳሰል በመጠባበቅ ላይ",
     last_synced_time: "የመጨረሻ ጊዜ የተመሳሰለ {time}",
@@ -832,6 +1177,13 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     live_route: "የቀጥታ መስመር",
     event_timeline: "የክስተት ጊዜ መስመር",
     weather: "አየር ሁኔታ",
+    data_source: "የውሂብ ምንጭ",
+    device_sensor_data: "የመሣሪያ GPS + የእንቅስቃሴ ዳሳሾች",
+    last_sample: "የመጨረሻ ናሙና",
+    weather_provider: "ምንጭ: {source}",
+    weather_at_latest_location: "በጉዞው የመጨረሻ ቦታ",
+    weather_at_trip_start: "በጉዞው መነሻ ቦታ",
+    weather_observed_at: "የአየር ሁኔታ ሰዓት",
     forecast: "ትንበያ",
     acceleration: "ፍጥነት መጨመር",
     location: "ቦታ",
@@ -840,6 +1192,9 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     queue_capped: "{dropped} የቆዩ ሳምፕሎች ተጣሉ — ወረፋ ሞልቷል",
     offline_queued: "{count} ከመስመር ውጭ ተቀምጠዋል",
     map_and_route: "ካርታ እና መንገድ",
+    open_full_map: "ሙሉ ካርታ ክፈት",
+    gps_points: "የጂፒኤስ ነጥቦች",
+    average_speed: "አማካይ ፍጥነት",
     provisional_score: "ጊዜያዊ — በቀጥታ ይዘምናል፣ የመጨረሻ ነጥብ መጨረሻ ላይ",
     event_counters: "የክስተት ቆጣሪዎች",
     trip_stats: "የጉዞ ስታቲስቲክስ",
@@ -877,8 +1232,6 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     detection_tuning: "የመለየት ማስተካከያ",
     detection_tuning_help: "ከባድ ተሽከርካሪዎች ለብሬክ/መዞር ማንቂያ ቀድመው ይነሳሉ እና የበለጠ የመንገድ መንቀጥቀጥ ይታገሳሉ።",
     vehicle_mass: "ክብደት",
-    vehicle_3d: "3D ተሽከርካሪ",
-    live_vehicle_motion: "የቀጥታ ተሽከርካሪ እንቅስቃሴ",
     step_of: "ደረጃ {current} ከ {total}",
     back: "ተመለስ",
     next: "ቀጣይ",
@@ -908,14 +1261,45 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     step_drivetrain_help: "የመንዳት አይነት እና ማርሽ የማጣደፍ እና የብሬክ ግምቶችን ያጣራሉ።",
     step_context_title: "የመንዳት አውድ",
     step_context_help: "የስልክ አቀማመጥ፣ ጭነት እና መንገዶች ሞዴሉ ጉዞዎችዎን በትክክል እንዲያነብ ያደርጋሉ።",
+    step_experience_title: "የመንዳት ልምድዎ",
+    step_experience_help: "የመንዳት ንድፎችን በፍትሃዊነት ለማነጻጸር ጥቂት አማራጭ መረጃዎችን ይጠይቃል። የፈቃድ ቁጥር ወይም የትውልድ ቀን አይጠየቅም።",
+    step_routine_title: "የተለመደ የመንዳት ሳምንት",
+    step_routine_help: "የተለመደ ሳምንትዎን ይግለጹ። ግምት በቂ ነው፤ ሁሉም መልሶች አማራጭ ናቸው።",
+    step_sensing_title: "መንገድ እና የስልክ አቀማመጥ",
+    step_sensing_help: "እነዚህ የእንቅስቃሴ ምልክቶችን እና የብሬክ ሁኔታን ለመረዳት ይረዳሉ።",
+    licensed_years: "የመንጃ ፈቃድ ያለዎት ዓመታት",
+    driving_days_per_week: "በተለመደ ሳምንት የሚነዱባቸው ቀናት",
+    weekly_driving_hours: "በተለመደ ሳምንት የመንዳት ሰዓታት",
+    primary_driving_use: "ዋና የመንዳት ምክንያት",
+    use_personal: "የግል",
+    use_commute: "ወደ ሥራ መሄድ",
+    use_delivery: "ማድረስ",
+    use_passenger_service: "የተሳፋሪ አገልግሎት",
+    use_freight: "ጭነት",
+    use_public_service: "የሕዝብ አገልግሎት",
+    use_other: "ሌላ",
+    typical_time_of_day: "ብዙውን ጊዜ መቼ ይነዳሉ?",
+    daytime: "በቀን",
+    nighttime: "በሌሊት",
+    road_surface: "በብዛት የሚጠቀሙበት የመንገድ አይነት",
+    surface_paved: "አስፋልት",
+    surface_mixed: "የተለያዩ ወለሎች",
+    surface_unpaved: "አስፋልት ያልሆነ",
+    safety_training: "መደበኛ የመንጃ ደህንነት ስልጠና ወስደዋል?",
+    training_yes: "አዎ",
+    training_no: "አይ",
+    model_data_choice: "የውሂብ ምርጫዎ",
+    model_data_choice_help: "የጉዞ ውሂብ የጉዞ ታሪክዎን እና የደህንነት ውጤቶችን ለማቅረብ ይጠቀማል። የመለያ ዝርዝሮችዎን የማያካትት የጉዞ ውሂብ ለወደፊት ሞዴል ማሻሻያ እንዲውል በተለይ መምረጥ ይችላሉ።",
+    model_improvement_opt_in: "የመለያ ዝርዝሮቼን የማያካትት የጉዞ ውሂብ ለሞዴል ማሻሻያ እንዲውል ፍቀድ",
+    model_improvement_help: "አማራጭ ነው። የጉዞ ውጤቶችዎን አይቀይርም። በኋላ በአሽከርካሪ መገለጫዎ ውስጥ መቀየር ይችላሉ።",
+    profile_data_note: "ትክክለኛ የልደት ቀን፣ የቤት አድራሻ፣ ስልክ ቁጥር ወይም የፈቃድ ቁጥር አንጠይቅም። አካባቢ የሚሰበሰበው ንቁ ጉዞ ሲኖር ብቻ ነው።",
+    model_opted_in: "ለወደፊት ሞዴል ማሻሻያ ፈቅደዋል",
+    model_opted_out: "ለወደፊት ሞዴል ማሻሻያ አልመረጡም",
+    number_range_help: "በታየው ክልል ውስጥ ቁጥር ያስገቡ ወይም ባዶ ይተዉት።",
+    driver_profile: "የአሽከርካሪ መገለጫ",
+    edit_driver_profile: "መገለጫውን ይመልከቱ ወይም ያስተካክሉ",
     step_review_title: "ግምገማ",
     step_review_help: "ይህ መለየትዎን የሚያስተካክል ነው። በማንኛውም ጊዜ በቅንብሮች መቀየር ይችላሉ።",
-    trip_replay: "የጉዞ መልሶ ማጫወት",
-    replay_title: "የተመሳሰለ መልሶ ማጫወት",
-    play: "አጫውት",
-    pause: "አቁም",
-    restart: "እንደገና ጀምር",
-    kmh: "ኪሜ/ሰ",
     samples_word: "ሳምፕሎች",
   },
   om: {
@@ -928,6 +1312,12 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     trip_results: "Bu'aa Imalaa",
     trip_history: "Seenaa Imalaa",
     trip_details: "Ibsa imalaa",
+    download_trip_data: "Deetaa GPS fi seensaraa imalaa buusi",
+    download_failed: "Buusuu hin milkoofne",
+    data_exports: "Deetaa alatti baafamu",
+    app_backup_title: "Kuusaa deetaa app guutuu",
+    download_app_backup: "Kuusaa app buusi",
+    app_backup_help: "Gabateewwan CSV odeeffannoo dhuunfaa fi bakka imalaa qabu; faayila sana nageenyaan kuusi. Jechoonni iccitii fi odeeffannoon mirkaneessaa hin dabalaman.",
     review_dashboard: "Boordii gamaaggamaa",
     settings: "Qindaa'ina",
     loading_app: "Appiin fe'amaa jirti...",
@@ -938,6 +1328,7 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     dark: "Dukkana",
     language: "Afaan",
     connection: "Walqunnamtii",
+    connection_saved: "Qindaa'inni walqunnamtii kuufameera.",
     account: "Herrega",
     english: "English",
     amharic: "አማርኛ",
@@ -960,6 +1351,13 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     drive_overview: "Ilaalcha oofuu",
     dashboard_intro: "Haala imalaa yeroo dhugaa, qabxii dhiyoo, fi taateewwan uumaman bakka tokko keessatti.",
     today_score: "Qabxii har'aa",
+    today_summary: "Cuunfaa har'aa",
+    avg_score: "Qabxii Giddu Galeessaa",
+    avg_confidence: "Amanamummaa Giddu Galeessaa",
+    trips_analyzed: "Imaloota Madaalamanii",
+    open_live_trip: "Imala yeroo dhugaa bani",
+    finalize_workflow: "Adeemsa xumuri",
+    start_monitoring: "Hordoffii jalqabi",
     risk: "Balaa",
     confidence: "Amanamummaa",
     events: "Taateewwan",
@@ -996,15 +1394,61 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     generated_events: "Taateewwan uumaman",
     latest_event_summary: "Cuunfaa taateewwanii dhiyoo",
     generated_events_empty: "Taateewwan uumaman erga imalli xumuramee booda as ni mul'atu.",
-    latest_trip_result: "Bu'aa imalaa dhiyoo",
-    awaiting_finalized_trip: "Imala xumurame eeggachaa jira",
-    results_page_live: "Fuulli kun imala dhumaa xumurame kan backend itti fufiinsa xumuree booda deebise argisiisa.",
-    results_page_fallback: "Fuulli kun imala dhiyoo xumurame kan backend keessatti kuusame dubbisa.",
     results_page_empty: "Imala xumuri; backend qabxii, balaa, amanamummaa, sababoota fi taateewwan uumaman fuula kana guuta.",
     probability: "Iti-ta'umsa",
     processed: "Itti fufiinsa xumurame",
     no_reasons_yet: "Sababootni imalaa hin jiran.",
     events_empty_after_finalize: "Kaardoonni taateewwanii erga imalli xumuramee booda as ni mul'atu.",
+    results_quick_read: "Cuunfaa gabaabaa",
+    results_steady_title: "Imala tasgabbaa'aa",
+    results_mixed_title: "Fooyya'iinsaaf carraa jira",
+    results_attention_title: "Yeroo muraasni of eeggannoo dabalataa barbaadu",
+    results_no_score_title: "Qabxiin kee asitti mul'ata",
+    results_steady_help: "Qabxiin kee imala sirrii agarsiisa. Amala gaarii kana itti fufi.",
+    results_mixed_help: "Yeroo muraasni qabxii kee gadi buusan. Jijjiirama xiqqoon imala itti aanu fooyyessuu danda'a.",
+    results_attention_help: "Yeroo muraasni of eeggannoo dabalataa barbaadu. Mallattoolee armaan gadii ilaali; imala itti aanu irratti suuta jedhi.",
+    results_no_score_help: "Imala tokko xumuri; cuunfaa ifa ta'e argatta.",
+    results_score_scale: "Qabxiin ol'aanaan imala nageenya qabu agarsiisa.",
+    results_signals_count: "Mallattoolee konkolaachisummaa {count}",
+    results_one_signal: "Mallattoo konkolaachisummaa 1",
+    results_no_signals: "Imala kana irratti mallattooleen konkolaachisummaa barbaachisoon hin argamne.",
+    score_out_of_100: "100 keessaa",
+    score_learn_more: "Akkaataa qabxiin itti hojjetu ilaali",
+    score_learn_more_title: "Qabxiin kee akkamitti hojjetaa?",
+    score_learn_more_intro: "Qabxiin imala kee mallattoolee nageenyaa imala kana keessatti galmaa'an cuunfa. Of ilaaluuf qajeelfama dha malee murtii si irratti kennamu miti.",
+    score_learn_more_scale_title: "Safartuu salphaa 0–100",
+    score_learn_more_scale_body: "Qabxiin ol'aanaan akkaataa konkolaachisummaa nageenya qabu odeeffannoo galmaa'e keessatti agarsiisa.",
+    score_learn_more_signals_title: "Maaltu irratti dhiibbaa qaba?",
+    score_learn_more_signals_body: "Haalli odeeffannoo GPS fi sochii irraa argame bu'aa jijjiiruu danda'a. Sababoota fi mallattoolee imala kanaa ilaali.",
+    score_learn_more_feedback_title: "Sirrii hin fakkaatuu?",
+    score_learn_more_feedback_body: "Waan sirrii hin taane nutti himi. Yaadni kee gamaaggama bulchaatiif imala kana waliin kuufama.",
+    score_feedback_not_satisfied: "Qabxii kanaan hin quufnee?",
+    score_feedback_button: "Yaada ergi",
+    score_feedback_title: "Akka hubannu nu gargaari",
+    score_feedback_intro: "Yaadni kee imala kana waliin kuufamee garee bulchaatiif mul'ata.",
+    score_feedback_category: "Maaltu sirrii hin fakkaatu?",
+    score_feedback_score_inaccurate: "Qabxiin imala koo hin ibsu",
+    score_feedback_event_inaccurate: "Mallattoon konkolaachisummaa tokko dogoggora fakkaata",
+    score_feedback_missing_context: "Haalli barbaachisaan hin ilaalamne",
+    score_feedback_other: "Waan biraa",
+    score_feedback_notes: "Yaada dabali (filannoo)",
+    score_feedback_placeholder: "Waa'ee imala kee xiqqoo nutti himi",
+    score_feedback_send: "Yaada ergi",
+    score_feedback_sent: "Galatoomi. Yaadni kee gamaaggama bulchaatiif ergameera.",
+    score_feedback_error: "Yaada kee erguu hin dandeenye. Maaloo irra deebi'ii yaali.",
+    results_show_reasons: "Qabxii kanaaf maaltu sababa ta'e?",
+    results_hide_reasons: "Bal'ina dhoksi",
+    results_show_events: "Mallattoolee konkolaachisummaa ilaali",
+    results_hide_events: "Mallattoolee dhoksi",
+    admin_review_context: "Haala gamaaggamaa",
+    admin_review_context_help: "Bu'aa sirnichaa gamaaggama namaa wajjin wal bira qabi.",
+    admin_review_differs: "Gamaaggamni namaa sirnichaa irraa adda",
+    admin_review_agrees: "Gamaaggamni namaa sirnichaa wajjin wal sima",
+    admin_review_pending: "Gamaaggama namaa eegaa jira",
+    admin_model_version: "Fooyya'iinsa moodeelaa",
+    admin_feature_version: "Fooyya'iinsa amalootaa",
+    admin_reviewed_label: "Gamaaggama namaa",
+    driver_score_feedback: "Yaada qabxii konkolaachisaa",
     choose_trip_details: "Imala xumurame seenaa irraa filadhu; ibsa guutuu isaa bani.",
     back_to_history: "Gara seenaatti deebi'i",
     reasons: "Sababoota",
@@ -1064,6 +1508,8 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     delete: "Haqi",
     delete_driver: "Ooftuu haqii",
     delete_driver_confirm: "{email} fi imaloota isaa hunda haqxaa? Kun deebi'ee hin jijjiiramu.",
+    driver_deleted_title: "Ooftuun haqame",
+    driver_deleted_message: "Herregni ooftuu fi daataan imala isaa haqamaniiru.",
     selected_trip: "Imala filatame",
     trip_review_detail: "Ibsa gamaaggama imalaa",
     trip_id: "Paastoo imalaa",
@@ -1075,17 +1521,44 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     mark_safe: "Nageenya qaba jedhi",
     mark_risky: "Balaa qaba jedhi",
     clear_label: "Mallattoo haqi",
+    clear_input: "Barreeffama haqi",
     events_label: "Taateewwan",
     no_events: "Taateewwan hin jiran",
     all_trips_history: "Seenaa imalootaa hunda",
     latest_finalized_trip: "Imala dhiyoo xumurame",
     post_analysis_summary: "Cuunfaa itti fufiinsa boodaa",
     trip_ended: "Imalli xumurame",
+    trip_driver: "Oofaa",
+    trip_vehicle: "Konkolaataa",
     started: "Jalqabe",
+    ended: "Xumurame",
     finalize_trip: "Imala xumuri",
     finalize_again: "Amma deebi'ii xumuri",
     open_trip_results: "Bu'aa imalaa bani",
     no_active_trip_prompt: "Amma imalli itti jiru hin jiru. Hordoffii jalqabuuf imala jalqabi.",
+    location_access_intro: "Daandii imala keessanii galmeessuuf yeroo appicha fayyadamtan hayyama bakka kennaa. Sensaroonni sochii bilbilaa hayyama addaa hin barbaadan.",
+    location_access_denied: "Hayyamni bakka cufameera. Daandii imalaa galmeessuuf qindaa'ina appii keessatti banuu.",
+    allow_location: "Hayyama bakka kenni",
+    open_app_settings: "Qindaa'ina appii bani",
+    park_before_controls: "Nageenyaaf, oofuu dura imala qopheessaa; yeroo dhaabbattan qofa to'annoo fayyadamaa.",
+    score_scale_explanation: "Qabxiin 0 hanga 100 dha; qabxiin ol'aanaan imala nageenya qabu agarsiisa. Sababoonni armaan gadii mallattoolee bu'aa kanaaf gumaachan ibsu.",
+    show_location: "Bakka agarsiisi",
+    hide_location: "Bakka dhoksi",
+    confirm_password: "Jecha icciitii mirkaneessi",
+    error_title: "Rakkoon tokko uumame",
+    input_error_title: "Maaloo odeeffannoo kee mirkaneessi",
+    invalid_credentials_error: "Email ykn jechi icciitii sirrii miti.",
+    email_invalid: "Itti fufuuf teessoo email sirrii galchi.",
+    password_required: "Itti fufuuf jecha icciitii galchi.",
+    password_length_help: "Qubee 8 hanga 72 fayyadami.",
+    password_mismatch: "Jechoonni icciitii wal hin siman.",
+    driver_signup_help: "Herrega konkolaachisaa uumi. Hayyamni bulchaa garee dhaabbata keetiin kennama.",
+    driver_first_trip_next: "Itti aanu: konkolaataa filadhu, achiis imala jalqabaa dura hayyama bakka kenni.",
+    admin_access_help: "Hayyama barbaaddaa? Bulchaa garee kee akka herrega kee uumu yookaan banu gaafadhu.",
+    create_driver_account: "Herrega tokkoon jalqabi.",
+    more: "Dabalataa",
+    pause: "Hafura dhaabi",
+    play: "Taphachiisi",
     sync_sensor_batch: "Tuuta seensorii walsimsiisi",
     uploading_live_samples: "Sampileen yeroo dhugaa walitti qabamoo jira",
     samples_waiting_sync: "{count} sampileen walsimsiisuu eeggachaa jiran",
@@ -1137,6 +1610,13 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     live_route: "Daandii yeroo dhugaa",
     event_timeline: "Yeroo taateewwanii",
     weather: "Haala qilleensaa",
+    data_source: "Madda daataa",
+    device_sensor_data: "GPS fi sensaroota sochii meeshaa",
+    last_sample: "Sampilii dhumaa",
+    weather_provider: "Madda: {source}",
+    weather_at_latest_location: "Iddoo imala dhumaa irratti",
+    weather_at_trip_start: "Iddoo imalli itti jalqabe irratti",
+    weather_observed_at: "Yeroo haala qilleensaa",
     forecast: "Raagaya",
     acceleration: "Saffisaa dabaluu",
     location: "Iddoo",
@@ -1145,6 +1625,9 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     queue_capped: "Sampileen dheeraan {dropped} darban — tarree guutee jira",
     offline_queued: "{count} offline kuusaman",
     map_and_route: "Maapii fi daandii",
+    open_full_map: "Maappii guutuu bani",
+    gps_points: "Qabxiilee GPS",
+    average_speed: "Saffisa giddugaleessaa",
     provisional_score: "Yeroo fedhe — yeroo dhugaan haaroma, qabxii xumuraa dhuma irratti",
     event_counters: "Lakkoofsota taateewwanii",
     trip_stats: "Tilmaama imalaa",
@@ -1182,8 +1665,6 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     detection_tuning: "Sagalee sirreeffamaa",
     detection_tuning_help: "Konkolaattonni ulfaatoon akeekkachiisa cuuftuu/bakkachuu dursee kennu; hurguffii karaa baay'ee obsu.",
     vehicle_mass: "Ulfaatina",
-    vehicle_3d: "Konkolaataa 3D",
-    live_vehicle_motion: "Sochii konkolaataa yeroo dhugaa",
     step_of: "Tarkaanfii {current} kan {total}",
     back: "Deebi'i",
     next: "Itti fufi",
@@ -1213,14 +1694,45 @@ const translations: Record<LanguageMode, Partial<Record<TranslationKey, string>>
     step_drivetrain_help: "Gosa oofichaa fi maashinaan saffisa fi dhaabbii murteessu.",
     step_context_title: "Haala oofichaa",
     step_context_help: "Iddoo bilbilaa, ba'aa fi karaaleen mootoo gorii kee sirriitti dubbisu.",
+    step_experience_title: "Muuxannoo oofichaa kee",
+    step_experience_help: "Haala oofichaa walqixa madaaluuf odeeffannoo filannoo muraasa gaafanna. Lakkoofsa hayyamaa ykn guyyaa dhalootaa hin gaafannu.",
+    step_routine_title: "Ooficha kee kan barame",
+    step_routine_help: "Torban kee kan barame ibsi. Tilmaamni ni gaha; deebiin hundi filannoo dha.",
+    step_sensing_title: "Karaa fi bakka bilbilaa",
+    step_sensing_help: "Kun mallattoo sochii fi haala dhaabbii hiikuuf gargaara.",
+    licensed_years: "Waggaa hayyama oofichaa",
+    driving_days_per_week: "Guyyoota torbanitti oofdu",
+    weekly_driving_hours: "Sa'aatii torbanitti oofdu",
+    primary_driving_use: "Sababa oofichaa inni guddaan",
+    use_personal: "Dhuunfaa",
+    use_commute: "Gara hojii",
+    use_delivery: "Geessuu",
+    use_passenger_service: "Tajaajila imaltootaa",
+    use_freight: "Fe'umsaa",
+    use_public_service: "Tajaajila uummataa",
+    use_other: "Kan biraa",
+    typical_time_of_day: "Yeroo baay'ee yoom oofda?",
+    daytime: "Guyyaa",
+    nighttime: "Halkan",
+    road_surface: "Gosa karaa yeroo baay'ee fayyadamtu",
+    surface_paved: "Karaa asfaaltii",
+    surface_mixed: "Karaa makamaa",
+    surface_unpaved: "Karaa asfaaltii hin qabne",
+    safety_training: "Leenjii nageenya oofichaa sirnaawaa argatteettaa?",
+    training_yes: "Eeyyee",
+    training_no: "Lakki",
+    model_data_choice: "Filannoo odeeffannoo kee",
+    model_data_choice_help: "Odeeffannoon imalaa seenaa imalaa fi bu'aa nageenyaa keetiif ni fayyada. Odeeffannoon imalaa odeeffannoo herregaa kee hin qabne fooyya'iinsa moodela gara fuula duraatiif akka fayyadamu addatti filachuu dandeessa.",
+    model_improvement_opt_in: "Odeeffannoon imalaa odeeffannoo herregaa koo hin qabne moodela gara fuula duraatiif akka fayyadamu hayyami",
+    model_improvement_help: "Filannoo dha. Qabxii imalaa kee hin jijjiiru. Filannoo kana booda profile oftootaa keessatti jijjiiruu dandeessa.",
+    profile_data_note: "Guyyaa dhalootaa guutuu, teessoo mana, lakkoofsa bilbilaa ykn lakkoofsa hayyamaa hin gaafannu. Bakki kee yeroo imalli hojii irra jiru qofa qabama.",
+    model_opted_in: "Fooyya'iinsa moodela gara fuula duraatiif hayyamteetta",
+    model_opted_out: "Fooyya'iinsa moodela gara fuula duraatiif hin filanne",
+    number_range_help: "Lakkoofsa daangaa agarsiifame keessa galchi ykn duwwaa dhiisi.",
+    driver_profile: "Profile ooftotaa",
+    edit_driver_profile: "Profile ilaali ykn sirreessi",
     step_review_title: "Irra deebi'i ilaali",
     step_review_help: "Kuni adda baasuu kee sirreessa. Yeroo kamillee Settings keessatti jijjiiruu dandeessa.",
-    trip_replay: "Deebii imalaa",
-    replay_title: "Deebii wal-simame",
-    play: "Tapha",
-    pause: "Dhaabi",
-    restart: "Irra deebi'i",
-    kmh: "km/h",
     samples_word: "sampileen",
   },
 };

@@ -53,6 +53,32 @@ export function formatConfidence(value?: number | null) {
   return value.toFixed(2);
 }
 
+export function normalizedRiskLevel(riskLevel?: string | null): "low" | "medium" | "high" | "unknown" {
+  switch (riskLevel?.trim().toLowerCase()) {
+    case "low":
+      return "low";
+    case "medium":
+      return "medium";
+    case "high":
+      return "high";
+    default:
+      return "unknown";
+  }
+}
+
+export function riskTone(riskLevel?: string | null): "neutral" | "good" | "warn" | "bad" {
+  switch (normalizedRiskLevel(riskLevel)) {
+    case "low":
+      return "good";
+    case "medium":
+      return "warn";
+    case "high":
+      return "bad";
+    default:
+      return "neutral";
+  }
+}
+
 export function formatDurationSince(startedAt?: string | null) {
   const startDate = parseApiDate(startedAt);
   if (!startDate) {
@@ -66,7 +92,10 @@ export function formatDurationSince(startedAt?: string | null) {
   return [hours, minutes, seconds].map((value) => value.toString().padStart(2, "0")).join(":");
 }
 
-export function titleCase(value: string) {
+export function titleCase(value?: string | null) {
+  if (!value?.trim()) {
+    return "Not available";
+  }
   return value
     .split("_")
     .map((part) => part.charAt(0).toUpperCase() + part.slice(1))

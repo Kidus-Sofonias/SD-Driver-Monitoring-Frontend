@@ -19,7 +19,8 @@ import type {
   LiveAlertMessage,
   WeatherPayload,
   TripTelemetry,
-  TripSamples,
+  TripScoreFeedbackCategory,
+  TripScoreFeedback,
   AdminLiveTrip,
   VehicleCategoryOption,
   VehicleProfile,
@@ -99,11 +100,18 @@ function getCandidateBaseUrls(baseUrl: string) {
     candidates.push("http://10.0.2.2:8000/api/v1");
   }
 
-  if (host && !LOCALHOST_HOSTS.has(host)) {
+  if (host && LOCALHOST_HOSTS.has(host)) {
+    candidates.push("http://127.0.0.1:8000/api/v1");
+    candidates.push("http://localhost:8000/api/v1");
+  } else if (host) {
     candidates.push("http://127.0.0.1:8000/api/v1");
   }
 
   return [...new Set(candidates.map(normalizeBaseUrl))];
+}
+
+export function getAuthenticatedDownloadUrl(baseUrl: string, path: string) {
+  return `${getCandidateBaseUrls(baseUrl)[0]}${path}`;
 }
 
 async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: number) {
@@ -327,6 +335,21 @@ export async function finalizeTrip(baseUrl: string, token: string, tripId: strin
   });
 }
 
+export async function submitTripScoreFeedback(
+  baseUrl: string,
+  token: string,
+  tripId: string,
+  category: TripScoreFeedbackCategory,
+  notes: string
+) {
+  return request<TripScoreFeedback>(`/trips/${tripId}/score-feedback`, {
+    method: "POST",
+    token,
+    baseUrl,
+    body: { category, notes: notes.trim() || null },
+  });
+}
+
 export async function reprocessTrip(baseUrl: string, token: string, tripId: string) {
   return request<FinalizeTrip>(`/trips/${tripId}/reprocess`, {
     method: "POST",
@@ -380,14 +403,6 @@ export async function getAdminLiveTrips(baseUrl: string, token: string) {
 
 export async function getAdminTripTelemetry(baseUrl: string, token: string, tripId: string) {
   return request<TripTelemetry>(`/admin/trips/${tripId}/telemetry`, { token, baseUrl });
-}
-
-export async function getTripSamples(baseUrl: string, token: string, tripId: string) {
-  return request<TripSamples>(`/trips/${tripId}/samples`, { token, baseUrl });
-}
-
-export async function getAdminTripSamples(baseUrl: string, token: string, tripId: string) {
-  return request<TripSamples>(`/admin/trips/${tripId}/samples`, { token, baseUrl });
 }
 
 export async function getAdminTripRoute(baseUrl: string, token: string, tripId: string) {

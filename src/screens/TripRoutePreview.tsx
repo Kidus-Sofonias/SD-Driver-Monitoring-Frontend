@@ -23,7 +23,7 @@ type Props = {
   height?: number;
   showLegend?: boolean;
   /** Live current position — renders a pulsing "you are here" marker that
-      moves as telemetry updates (used by the live monitor and replay). */
+      moves as telemetry updates (used by the live monitor). */
   currentPoint?: { lat: number; lon: number } | null;
 };
 
@@ -401,7 +401,7 @@ function mapEventsToRoutePoints(points: TripRoutePoint[], events: DrivingEvent[]
     point:
       event.lat != null && event.lon != null
         ? {
-            ts: event.occurred_at ?? event.created_at,
+            ts: event.occurred_at ?? event.created_at ?? new Date().toISOString(),
             lat: event.lat,
             lon: event.lon,
             speed_mps: null,
@@ -411,7 +411,8 @@ function mapEventsToRoutePoints(points: TripRoutePoint[], events: DrivingEvent[]
   }));
 }
 
-function findClosestPointByTimestamp(points: TripRoutePoint[], timestamp: string) {
+function findClosestPointByTimestamp(points: TripRoutePoint[], timestamp: string | null | undefined) {
+  if (!timestamp) return points[0]!;
   const targetTime = new Date(timestamp).getTime();
   return points.reduce((closest, current) => {
     const currentDelta = Math.abs(new Date(current.ts).getTime() - targetTime);
@@ -492,7 +493,7 @@ function eventShortLabel(eventType: string) {
 
 function eventTooltip(event: DrivingEvent) {
   const occurredAt = event.occurred_at ?? event.created_at;
-  return `${humanizeEventType(event.event_type)} - value ${Math.round(event.value)} at ${new Date(occurredAt).toLocaleString()}`;
+  return `${humanizeEventType(event.event_type)} - value ${Math.round(event.value ?? 0)} at ${new Date(occurredAt ?? Date.now()).toLocaleString()}`;
 }
 
 function eventToneColor(eventType: string) {
