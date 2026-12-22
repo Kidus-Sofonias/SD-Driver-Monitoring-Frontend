@@ -1114,23 +1114,28 @@ export function AppProvider({ children }: PropsWithChildren) {
   async function flushQueuedForTrip(tripId: string) {
     // Best-effort flush of a specific trip's outbox (used by finalize so an
     // offline-ended trip still delivers its last samples before scoring).
-    const token = stateRef.current.session?.token.access_token;
-    if (!token) {
-      return;
+    // Network failures never block trip actions.
+    try {
+      const token = stateRef.current.session?.token.access_token;
+      if (!token) {
+        return;
+      }
+      const depth = await queueDepth(tripId);
+      if (depth <= 0) {
+        return;
+      }
+      const batch = await peekSamples(tripId, depth);
+      const result = await api.uploadSamples(stateRef.current.apiBaseUrl, token, tripId, batch);
+      await dequeueSamples(tripId, batch.length);
+      const remaining = await queueDepth(tripId);
+      setState((prev) => ({
+        ...prev,
+        persistedQueuedCount: remaining,
+        uploadedBurstCount: prev.uploadedBurstCount + result.inserted,
+      }));
+    } catch {
+      // upload failures are non-fatal for flushing a trip's outbox
     }
-    const depth = await queueDepth(tripId);
-    if (depth <= 0) {
-      return;
-    }
-    const batch = await peekSamples(tripId, depth);
-    const result = await api.uploadSamples(stateRef.current.apiBaseUrl, token, tripId, batch);
-    await dequeueSamples(tripId, batch.length);
-    const remaining = await queueDepth(tripId);
-    setState((prev) => ({
-      ...prev,
-      persistedQueuedCount: remaining,
-      uploadedBurstCount: prev.uploadedBurstCount + result.inserted,
-    }));
   }
 
   async function uploadSensorBatch() {
@@ -1143,8 +1148,9 @@ export function AppProvider({ children }: PropsWithChildren) {
     });
   }
 
-  // Minimum trip duration: prevent ending trips shorter than 5 minutes.
-  const MIN_TRIP_DURATION_MS = 300_000;
+  // No minimum trip duration: every trip can be ended and scored so the
+  // dataset is never skewed by a duration floor.
+  const MIN_TRIP_DURATION_MS = 0;
 
   async function endTrip() {
     if (!state.session || !state.activeTrip) {
@@ -1156,7 +1162,13 @@ export function AppProvider({ children }: PropsWithChildren) {
       return;
     }
     await runBusy(async () => {
-      await uploadPendingSamples({ suppressEmptyError: true });
+      // Best-effort upload: a network failure must never block ending a trip.
+      // Samples already on the server are sufficient to end and later score.
+      try {
+        await uploadPendingSamples({ suppressEmptyError: true });
+      } catch {
+        // upload failures are non-fatal for ending the trip
+      }
       const trip = await api.endTrip(
         state.apiBaseUrl,
         state.session!.token.access_token,
@@ -1182,20 +1194,17 @@ export function AppProvider({ children }: PropsWithChildren) {
     }
     return runBusy(async () => {
       const tripToFinalize = state.pendingFinalizeTrip || state.activeTrip;
-      await uploadPendingSamples({ suppressEmptyError: true });
-      // Remote-area resilience: deliver anything still in this trip's durable
-      // outbox (e.g. an offline-ended trip) before we score it. The backend
-      // accepts uploads for completed-but-unfinalized trips.
-      await flushQueuedForTrip(tripToFinalize!.id);
-      const serverSampleCount = (await api.getTripSampleCount(
-        state.apiBaseUrl,
-        state.session!.token.access_token,
-        tripToFinalize!.id
-      )).count;
-      const hasKnownUploadedSamples = serverSampleCount > 0 || state.uploadedBurstCount > 0;
-      if (!hasKnownUploadedSamples) {
-        dismissPendingTrip(tripToFinalize!.id);
-        throw new Error(EMPTY_TRIP_FINALIZE_MESSAGE);
+      // Best-effort uploads: network failures never block scoring. The backend
+      // is the authority on whether samples exist for this trip.
+      try {
+        await uploadPendingSamples({ suppressEmptyError: true });
+      } catch {
+        // upload failures are non-fatal for finalizing the trip
+      }
+      try {
+        await flushQueuedForTrip(tripToFinalize!.id);
+      } catch {
+        // flush failures are non-fatal for finalizing the trip
       }
       const result = await api.finalizeTrip(
         state.apiBaseUrl,
@@ -1203,8 +1212,13 @@ export function AppProvider({ children }: PropsWithChildren) {
         tripToFinalize!.id
       );
       if (result.score === null && hasNotEnoughSamplesError(result)) {
-        dismissPendingTrip(tripToFinalize!.id);
-        throw new Error(EMPTY_TRIP_FINALIZE_MESSAGE);
+        // Keep the trip pending-finalize so it can be retried later; the
+        // backend already preserves it (H-6). Surface a retryable note.
+        setState((current) => ({
+          ...current,
+          error: EMPTY_TRIP_FINALIZE_MESSAGE,
+        }));
+        return null;
       }
       setState((current) => ({
         ...current,

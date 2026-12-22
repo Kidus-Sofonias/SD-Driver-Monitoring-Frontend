@@ -277,7 +277,8 @@ export async function endTrip(baseUrl: string, token: string, tripId: string) {
   return request<Trip>(`/trips/${tripId}/end`, { method: "POST", token, baseUrl });
 }
 
-export const UPLOAD_TIMEOUT_MS = 12000;
+export const UPLOAD_TIMEOUT_MS = 6000;
+const UPLOAD_MAX_RETRIES = 3;
 
 export async function uploadSamples(
   baseUrl: string,
@@ -285,16 +286,27 @@ export async function uploadSamples(
   tripId: string,
   samples: unknown[]
 ) {
-  return request<{ inserted: number }>(`/trips/${tripId}/samples`, {
-    method: "POST",
-    body: { samples },
-    token,
-    baseUrl,
-    // Fast-fail on rural connections: a short timeout plus a single candidate
-    // lets the outbox retry quickly instead of blocking on slow probes.
-    timeoutMs: UPLOAD_TIMEOUT_MS,
-    singleCandidate: true
-  });
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < UPLOAD_MAX_RETRIES; attempt++) {
+    try {
+      return await request<{ inserted: number }>(`/trips/${tripId}/samples`, {
+        method: "POST",
+        body: { samples },
+        token,
+        baseUrl,
+        // Fast-fail on rural connections: short timeout + single candidate lets
+        // the outbox retry quickly instead of blocking on slow probes.
+        timeoutMs: UPLOAD_TIMEOUT_MS,
+        singleCandidate: true
+      });
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      // Brief jittered backoff between retries so a recovering link isn't
+      // hammered immediately.
+      await new Promise((resolve) => setTimeout(resolve, 400 + Math.random() * 400));
+    }
+  }
+  throw lastError ?? new Error("Upload failed after retries");
 }
 
 export async function listTripSamples(baseUrl: string, token: string, tripId: string, limit = 1) {
